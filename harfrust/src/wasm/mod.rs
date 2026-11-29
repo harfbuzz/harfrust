@@ -14,10 +14,10 @@
 
 pub(crate) mod allocator;
 
-#[cfg(feature = "std")]
+#[cfg(all(feature = "std", debug_assertions))]
 use alloc::string::String;
 use alloc::vec::Vec;
-#[cfg(feature = "std")]
+#[cfg(all(feature = "std", debug_assertions))]
 use core::fmt::Write as _;
 #[cfg(not(feature = "std"))]
 #[allow(unused_imports)]
@@ -84,6 +84,11 @@ const MAX_OBJECTS: usize = 256;
 /// that grows with a size. See [`charge`].
 const CALL_COST: u64 = 64;
 
+/// What each feature a module passes to `shape_with` costs it in fuel: the
+/// host reads the record, and the plan it shapes with takes time by the
+/// feature.
+const FEATURE_COST: u64 = 256;
+
 /// A compiled module, or a marker saying the font's module cannot run.
 pub(crate) enum WasmModuleSlot {
     Compiled { engine: Engine, module: Module },
@@ -107,11 +112,68 @@ fn compile_slot(font: &ModelFont) -> WasmModuleSlot {
     // Fuel is what stops a module that does not stop by itself.
     let mut config = wasmi::Config::default();
     config.consume_fuel(true);
+    // Fuel and the memory allowance start with the instance. The module is
+    // compiled before that, all of it, and what it compiles to is kept for as
+    // long as the font is. These limits are what bound that: without them a
+    // function type may have a thousand parameters and results, and every
+    // two-byte call of one compiles to kilobytes.
+    config.enforced_limits(wasmi::EnforcedLimits::strict());
     let engine = Engine::new(&config);
+    // Not a module to show wasmi once it has limits: it would divide by zero.
+    if has_code_without_functions(bytes) {
+        return WasmModuleSlot::Unavailable;
+    }
     match Module::new(&engine, bytes) {
         Ok(module) if can_run(&module) => WasmModuleSlot::Compiled { engine, module },
         _ => WasmModuleSlot::Unavailable,
     }
+}
+
+/// Whether the module's code section says it has no functions and has bytes
+/// for them all the same.
+///
+/// A module like that is malformed, and wasmi would turn it down anyway. It
+/// is looked for here because wasmi 0.41, when it enforces limits, divides
+/// the size of the code section by its number of functions before it has
+/// validated either, and panics on this one.
+fn has_code_without_functions(module: &[u8]) -> bool {
+    const CODE_SECTION: u8 = 10;
+    // The sections follow the magic number and the version. Each is an id
+    // and a size in bytes, and then its contents.
+    let mut rest = module.get(8..).unwrap_or_default();
+    while let Some((&id, after_id)) = rest.split_first() {
+        let Some((size, contents)) = read_leb_u32(after_id) else {
+            return false;
+        };
+        if id == CODE_SECTION {
+            // The size is only what the section says: wasmi is shown the
+            // section before its contents are known to be there.
+            let Some((count, bodies)) = read_leb_u32(contents) else {
+                return false;
+            };
+            let count_len = (contents.len() - bodies.len()) as u32;
+            return count == 0 && size > count_len;
+        }
+        let size = usize::try_from(size).unwrap_or(usize::MAX);
+        let Some(after) = contents.get(size..) else {
+            return false;
+        };
+        rest = after;
+    }
+    false
+}
+
+/// Reads an unsigned LEB128 number of at most 32 bits from the start of
+/// `bytes`. Returns it and the bytes after it.
+fn read_leb_u32(bytes: &[u8]) -> Option<(u32, &[u8])> {
+    let mut value = 0;
+    for (index, byte) in bytes.iter().take(5).enumerate() {
+        value |= u32::from(byte & 0x7F) << (7 * index);
+        if byte & 0x80 == 0 {
+            return Some((value, bytes.get(index + 1..)?));
+        }
+    }
+    None
 }
 
 /// Whether the host has everything it needs before any guest code runs.
@@ -153,7 +215,11 @@ pub(crate) fn shape<'a, 'b, 'c>(
         WasmModuleSlot::Unavailable => None,
         WasmModuleSlot::Compiled { engine, module } => {
             buffer.enter();
+            // `shape_with` shapes what the module has put in the buffer by
+            // then. The limits stay those of the text this call was given.
+            buffer.limits_pinned = true;
             let result = run(engine, module, font, buffer, options);
+            buffer.limits_pinned = false;
             buffer.leave();
             match result {
                 Ok(Some(())) => Some(Ok(())),
@@ -356,6 +422,12 @@ fn run<'a, 'b, 'c>(
     }
 
     let buffer = &mut *store.data_mut().buffer;
+    // A module need not have touched the buffer through a call that gives
+    // it positions. HarfBuzz zeroes them when they are first asked for;
+    // `Buffer::glyph_positions` cannot, so a shaped buffer always has them.
+    if !buffer.have_positions {
+        buffer.clear_positions();
+    }
     buffer.content_type = Some(crate::ContentType::Glyphs);
     for info in buffer.info.iter_mut().take(buffer.len) {
         info.mask &= !crate::GlyphFlags::DEFINED_BITS;
@@ -627,6 +699,12 @@ fn charge<T>(caller: &mut Caller<'_, T>, cost: u64) -> bool {
 fn bytes_cost(bytes: u64) -> u64 {
     bytes / 8
 }
+
+/// What looking a table up costs, for each record in the face's table
+/// directory. [`with_face_ref`] reads every record to learn whether they are
+/// in order, and the lookup reads them again when they are not;
+/// `face_copy_table` does both twice.
+const TABLE_RECORD_COST: u64 = 8;
 
 fn bytes_for(count: u32, item_size: u32) -> Option<u32> {
     count.checked_mul(item_size)
@@ -1116,13 +1194,18 @@ fn api_face_copy_table<'a, 'b, 'c>(
     // A table the face does not have is empty rather than missing, as
     // `hb_face_reference_table` gives it: zero bytes fit in any array, so a
     // module probing for an optional table sees a length of 0.
-    let table_len = with_face_ref(state, face_token as u32, |font_ref| {
-        font_ref.table_data(tag).map_or(0, |data| data.len())
+    let found = with_face_ref(state, face_token as u32, |font_ref| {
+        (
+            font_ref.table_data(tag).map_or(0, |data| data.len()),
+            font_ref.table_directory().num_tables(),
+        )
     });
-    let Some(table_len) = table_len else {
+    let Some((table_len, num_tables)) = found else {
         return 0;
     };
-    if !charge(&mut caller, bytes_cost(table_len as u64)) {
+    // A table that is absent or empty still has to be looked for.
+    let cost = bytes_cost(table_len as u64) + TABLE_RECORD_COST * u64::from(num_tables);
+    if !charge(&mut caller, cost) {
         return 0;
     }
     let state = caller.data();
@@ -1836,6 +1919,13 @@ fn api_shape_with<'a, 'b, 'c>(
     if buffer_token as u32 != BUFFER_TOKEN {
         return 0;
     }
+    // Shaping takes time by the item and by the feature. The module chooses
+    // how many features there are, so it pays before any of them is read.
+    let items = caller.data().buffer.len as u64;
+    let features_cost = u64::from(feature_count as u32).saturating_mul(FEATURE_COST);
+    if !charge(&mut caller, 4096 + items.saturating_mul(4096) + features_cost) {
+        return 0;
+    }
     let Some(shaper) = read_cstr(&caller, memory, shaper_ptr as u32) else {
         return 0;
     };
@@ -1850,11 +1940,6 @@ fn api_shape_with<'a, 'b, 'c>(
     else {
         return 0;
     };
-    // Shaping takes time by the item.
-    let items = caller.data().buffer.len as u64;
-    if !charge(&mut caller, 4096 + items.saturating_mul(4096)) {
-        return 0;
-    }
 
     let state = caller.data_mut();
     let root = state.font;
@@ -1878,9 +1963,6 @@ fn api_shape_with<'a, 'b, 'c>(
         let shaper_font = ShaperFont::new(&entry.font);
         crate::shape::shape(&shaper_font, buffer, options)
     };
-    // Shaping under `shape_with` leaves with the default limits, so put the
-    // guest call's bounds back before the module runs again.
-    buffer.enter();
     i32::from(result.is_ok())
 }
 
@@ -1910,9 +1992,16 @@ fn api_script_get_horizontal_direction<'a, 'b, 'c>(
 // Debug output
 // ---------------------------------------------------------------------------
 
+/// Prints a module's debug message to stderr, in debug builds only.
+///
+/// A font's module is not trusted, so a release build does not let it write
+/// to the embedder's stderr. HarfBuzz likewise compiles these messages out
+/// unless it is built with `HB_DEBUG_WASM`.
 fn debug_message<T>(caller: &Caller<'_, T>, memory: Memory, ptr: u32, args: &[i32]) {
-    #[cfg(feature = "std")]
+    #[cfg(all(feature = "std", debug_assertions))]
     {
+        use std::io::Write as _;
+
         let Some(message) = read_cstr(caller, memory, ptr) else {
             return;
         };
@@ -1920,9 +2009,10 @@ fn debug_message<T>(caller: &Caller<'_, T>, memory: Memory, ptr: u32, args: &[i3
         for arg in args {
             let _ = write!(text, ": {arg}");
         }
-        std::eprintln!("[wasm] {text}");
+        // Not `eprintln!`, which panics if stderr cannot be written.
+        let _ = writeln!(std::io::stderr(), "[wasm] {text}");
     }
-    #[cfg(not(feature = "std"))]
+    #[cfg(not(all(feature = "std", debug_assertions)))]
     {
         let _ = (caller, memory, ptr, args);
     }

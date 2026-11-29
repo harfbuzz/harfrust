@@ -51,8 +51,8 @@ every shaping call, so guest state cannot leak between runs. Guest linear
 memory is accessed through `Memory::read`/`write`. The host allocates the
 blocks it hands the module — the arrays a copy function fills in, and the
 features passed to `shape` — from pages it adds above the memory the guest has
-already grown. The bookkeeping is kept beside the memory as a list of blocks by
-offset, since the memory can move when it grows; a block the module returns
+already grown. The bookkeeping is kept beside the memory as indices of blocks by
+offset and free blocks by size, since the memory can move when it grows; a block the module returns
 with `blob_free`, `coords_free`, `glyph_outline_free`, `features_free` or
 `buffer_contents_free` is handed out again before more pages are taken. Pages
 are taken four at a time, or as many as a larger block needs, and a module with
@@ -93,7 +93,7 @@ and imports the standard HarfBuzz host functions from the `env` module:
 - outline/blob/coords: `glyph_outline_free`, `blob_free`, `coords_free`
 - shaping: `shape_with` (the `ot` shaper), `feature_copy_contents`,
   `features_free`
-- debug: `debugprint` through `debugprint4`
+- debug: `debugprint` through `debugprint4` (output in debug builds only)
 
 Unknown function imports (for example wasm-bindgen helpers) are bound to
 zero-returning stubs so that modules which never call them still instantiate.
@@ -119,17 +119,16 @@ and that instance gets:
   or copying memory touches. Host functions charge the same account for the
   work they do for the module: 64 for the call, and more where the work grows
   with a size, such as one for every eight bytes copied, 4096 for a glyph
-  drawn plus 64 for each of its points, and 4096 for each item `shape_with`
-  shapes.
+  drawn plus 64 for each of its points, and 4096 for each item and 256 for each feature passed to `shape_with`. Table
+  lookup also charges for directory records.
 - **Memory.** 32 MiB, plus twice the size of the font, plus 128 times the
   size of the buffer's contents. The data of the faces that the module
   creates, which the host holds, counts against the same allowance, and a
   module can create 256 faces and fonts.
 - **Buffer length.** The per-text limits that HarfBuzz installs around every
   shaper: 512 items for each item the module was given, and never fewer than
-  65536. `buffer_set_contents` refuses a longer buffer. `shape_with` puts the
-  limits back afterwards, because the OpenType shaper it delegates to resets
-  them on its way out.
+  65536. `buffer_set_contents` refuses a longer buffer. Nested OpenType shaping shares the original length limit and remaining
+  operation budget.
 
 A module that runs out of fuel traps, and `shape` returns
 `ShapeError::WasmShapingFailed`. A request for more memory than the allowance
@@ -139,7 +138,8 @@ The font falls back to the OpenType shaper only for what the host can tell
 before any guest code runs: no `Wasm` table, a table that is not a module or
 uses a feature the engine lacks, no `shape` export with the ABI's signature, no
 exported `memory`, or an import that is not a function. Those are checked once,
-when the module is compiled for the font's cache. Everything after that point —
+when the module is compiled for the font's cache. Compilation uses wasmi's
+strict module limits, including limits on function counts and signature sizes. Everything after that point —
 a start function that traps or does not return, a `shape` call that traps or
 returns zero, a `shape_plan_create` that traps — has already run guest code, so
 it fails the shaping instead of silently leaving the buffer to OpenType.
