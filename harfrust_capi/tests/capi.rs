@@ -4557,11 +4557,9 @@ fn scripts_match_harfbuzz_values() {
 
 #[test]
 fn language_tags_are_cut_to_a_bounded_length() {
-    // With a length, HarfBuzz reads 63 bytes of a tag. A NUL-terminated tag
-    // is bounded too, since every plan copies and compares it.
     let tag = std::ffi::CString::new("a".repeat(1000)).unwrap();
     unsafe {
-        for (len, kept) in [(1000, 63), (64, 63), (63, 63), (40, 40), (-1, 255)] {
+        for (len, kept) in [(64, 64), (254, 254), (255, 255), (256, 255), (-1, 255)] {
             let language = hr_language_from_string(tag.as_ptr(), len);
             let name = std::ffi::CStr::from_ptr(hr_language_to_string(language));
             assert_eq!(name.to_bytes(), &tag.to_bytes()[..kept]);

@@ -3009,7 +3009,7 @@ fn aat_morx_023() {
             "\u{41}",
             "--no-glyph-names --language=sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss-sub",
         ),
-        "[2=0+600]"
+        "[1=0+600]"
     );
 }
 
@@ -3106,6 +3106,18 @@ fn aat_morx_031() {
             "--features=aalt=1,aalt=0",
         ),
         "[f=0+500|i=1+500]"
+    );
+}
+
+#[test]
+fn aat_morx_032() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/morx-long-language-tag.ttf",
+            "\u{41}",
+            "--no-glyph-names --language=ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss-sub",
+        ),
+        "[2=0+600]"
     );
 }
 

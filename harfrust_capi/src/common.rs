@@ -771,10 +771,11 @@ pub(crate) fn language_from_rust(language: Option<&Language>) -> hr_language_t {
     language.map_or(core::ptr::null(), intern_language)
 }
 
+pub(crate) const MAX_LANGUAGE_LEN: usize = 255;
+
 /// Interns a language from a BCP 47 tag.
 ///
-/// As in HarfBuzz, at most 63 bytes of a tag given with a length are kept. A
-/// NUL-terminated tag is cut at 255 bytes.
+/// At most 255 bytes of the tag are used.
 ///
 /// The returned value lives for the lifetime of the process and must not be
 /// freed.
@@ -787,7 +788,11 @@ pub unsafe extern "C" fn hr_language_from_string(str_: *const c_char, len: c_int
     if str_.is_null() {
         return core::ptr::null();
     }
-    let limit = if len < 0 { 255 } else { len.min(63) as usize };
+    let limit = if len < 0 {
+        MAX_LANGUAGE_LEN
+    } else {
+        (len as usize).min(MAX_LANGUAGE_LEN)
+    };
     let mut tag = String::new();
     for i in 0..limit {
         // SAFETY: A counted input has at least `limit` bytes. For a C

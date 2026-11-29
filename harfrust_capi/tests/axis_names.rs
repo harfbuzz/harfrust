@@ -167,15 +167,14 @@ fn names_prefer_exact_languages_then_encoding_and_support_ltag() {
 #[test]
 fn ltag_tags_are_cut_at_the_length_harfbuzz_reads() {
     unsafe {
-        // One Unicode-platform record for name 256, whose ltag entry is a
-        // 103-byte tag; only its first 63 bytes take part in matching.
+        // One Unicode-platform record for name 256 with an ltag longer than 255 bytes.
         let text = utf16("Long");
         let mut name_table = Vec::new();
         for value in [0u16, 1, 18, 0, 4, 0, 256, text.len() as u16, 0] {
             name_table.extend(value.to_be_bytes());
         }
         name_table.extend(text);
-        let tag = format!("en-{}", "a".repeat(100));
+        let tag = format!("en-{}", "a".repeat(256));
         let mut ltag = Vec::new();
         for value in [1u32, 0, 1] {
             ltag.extend(value.to_be_bytes());
@@ -188,9 +187,9 @@ fn ltag_tags_are_cut_at_the_length_harfbuzz_reads() {
             (u32::from_be_bytes(*b"name"), name_table),
             (u32::from_be_bytes(*b"ltag"), ltag),
         ]);
-        assert_eq!(name(face.0, 256, Some(&tag[..63])), "Long");
-        assert_eq!(name(face.0, 256, Some(&tag[..62])), "");
-        assert_eq!(name(face.0, 256, Some(&tag)), "");
+        assert_eq!(name(face.0, 256, Some(&tag[..254])), "");
+        assert_eq!(name(face.0, 256, Some(&tag[..255])), "Long");
+        assert_eq!(name(face.0, 256, Some(&tag)), "Long");
     }
 }
 

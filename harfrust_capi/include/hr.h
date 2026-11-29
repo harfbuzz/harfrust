@@ -3459,8 +3459,7 @@ hr_direction_t hr_script_get_horizontal_direction(hr_script_t script);
 /**
  * Interns a language from a BCP 47 tag.
  *
- * As in HarfBuzz, at most 63 bytes of a tag given with a length are kept. A
- * NUL-terminated tag is cut at 255 bytes.
+ * At most 255 bytes of the tag are used.
  *
  * The returned value lives for the lifetime of the process and must not be
  * freed.
