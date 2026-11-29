@@ -30,7 +30,7 @@ pub fn match_input(
     input: impl ExactSizeIterator<Item = u32>,
     match_func: impl Fn(&mut GlyphInfo, u32) -> bool,
     end_position: &mut usize,
-    p_total_component_count: Option<&mut u8>,
+    p_total_component_count: Option<&mut u32>,
 ) -> Option<bool> {
     // This is perhaps the trickiest part of OpenType...  Remarks:
     //
@@ -68,7 +68,7 @@ pub fn match_input(
         ctx.match_positions_len = 1;
         ctx.match_positions[0] = ctx.buffer.idx as u32;
         if let Some(p_total_component_count) = p_total_component_count {
-            *p_total_component_count = ctx.buffer.cur(0)?.lig_num_comps();
+            *p_total_component_count = u32::from(ctx.buffer.cur(0)?.lig_num_comps());
         }
         return Some(true);
     }
@@ -86,7 +86,9 @@ pub fn match_input(
     let first = *iter.buffer.cur(0)?;
     let first_lig_id = first.lig_id();
     let first_lig_comp = first.lig_comp();
-    let mut total_component_count = 0;
+    // Up to MAX_CONTEXT_LENGTH glyphs of up to 15 components each; as in
+    // HarfBuzz, the sum is only cut to the four stored bits when it is set.
+    let mut total_component_count = 0u32;
     let mut ligbase = Ligbase::NotChecked;
 
     for (index, glyph_data) in input.enumerate() {
@@ -154,13 +156,13 @@ pub fn match_input(
             }
         }
 
-        total_component_count += this.lig_num_comps_in_ligation();
+        total_component_count += u32::from(this.lig_num_comps_in_ligation());
     }
 
     *end_position = iter.index() + 1;
 
     if let Some(p_total_component_count) = p_total_component_count {
-        total_component_count += first.lig_num_comps();
+        total_component_count += u32::from(first.lig_num_comps());
         *p_total_component_count = total_component_count;
     }
 
@@ -1100,7 +1102,7 @@ pub fn ligate_input(
     count: usize,
     // Including the first glyph
     match_end: usize,
-    total_component_count: u8,
+    total_component_count: u32,
     lig_glyph: GlyphId,
 ) -> Option<()> {
     // - If a base and one or more marks ligate, consider that as a base, NOT
@@ -1167,11 +1169,12 @@ pub fn ligate_input(
     };
     let first = ctx.buffer.cur_mut(0)?;
     let mut last_lig_id = first.lig_id();
-    let mut last_num_comps = first.lig_num_comps();
+    let mut last_num_comps = u32::from(first.lig_num_comps());
     let mut comps_so_far = last_num_comps;
 
     if is_ligature {
-        first.set_lig_props_for_ligature(lig_id, total_component_count);
+        // The component count is stored in four bits.
+        first.set_lig_props_for_ligature(lig_id, total_component_count as u8);
         if first.general_category() == GeneralCategory::NON_SPACING_MARK {
             first.set_general_category(GeneralCategory::OTHER_LETTER);
         }
@@ -1183,7 +1186,7 @@ pub fn ligate_input(
         while ctx.buffer.idx < ctx.match_positions[i] as usize && ctx.buffer.successful {
             if is_ligature {
                 let cur = ctx.buffer.cur_mut(0)?;
-                let mut this_comp = cur.lig_comp();
+                let mut this_comp = u32::from(cur.lig_comp());
                 if this_comp == 0 {
                     this_comp = last_num_comps;
                 }
@@ -1191,14 +1194,14 @@ pub fn ligate_input(
                 // c.f. https://github.com/harfbuzz/rustybuzz/issues/142
                 debug_assert!(comps_so_far >= last_num_comps);
                 let new_lig_comp = comps_so_far - last_num_comps + this_comp.min(last_num_comps);
-                cur.set_lig_props_for_mark(lig_id, new_lig_comp);
+                cur.set_lig_props_for_mark(lig_id, new_lig_comp as u8);
             }
             ctx.buffer.next_glyph();
         }
 
         let cur = ctx.buffer.cur(0)?;
         last_lig_id = cur.lig_id();
-        last_num_comps = cur.lig_num_comps_in_ligation();
+        last_num_comps = u32::from(cur.lig_num_comps_in_ligation());
         comps_so_far += last_num_comps;
 
         // Skip the base glyph.
@@ -1215,7 +1218,7 @@ pub fn ligate_input(
             }
             walked += 1;
 
-            let this_comp = info.lig_comp();
+            let this_comp = u32::from(info.lig_comp());
             if this_comp == 0 {
                 break;
             }
@@ -1224,7 +1227,7 @@ pub fn ligate_input(
             // c.f. https://github.com/harfbuzz/rustybuzz/issues/142
             debug_assert!(comps_so_far >= last_num_comps);
             let new_lig_comp = comps_so_far - last_num_comps + this_comp.min(last_num_comps);
-            info.set_lig_props_for_mark(lig_id, new_lig_comp);
+            info.set_lig_props_for_mark(lig_id, new_lig_comp as u8);
         }
         // The marks are rewritten again by the next ligation, so a run of
         // ligatures over the same marks is quadratic; charge the walk once.
