@@ -755,6 +755,7 @@ impl Buffer {
             cluster,
             ..GlyphInfo::default()
         };
+        self.clear_new_positions(self.len, self.len + 1);
         self.len += 1;
     }
 
@@ -767,6 +768,7 @@ impl Buffer {
         }
         self.content_type = Some(ContentType::Unicode);
 
+        let start = self.len;
         let Some(slots) = self.info.get_mut(self.len..) else {
             return;
         };
@@ -778,6 +780,7 @@ impl Buffer {
             };
             self.len += 1;
         }
+        self.clear_new_positions(start, self.len);
     }
 
     /// Appends Latin-1 bytes with clusters numbered from the given byte offset.
@@ -800,6 +803,7 @@ impl Buffer {
             return;
         }
         self.content_type = Some(ContentType::Unicode);
+        let start = self.len;
         let Some(slots) = self.info.get_mut(self.len..end) else {
             return;
         };
@@ -817,6 +821,7 @@ impl Buffer {
             self.len += 1;
             cluster = cluster.wrapping_add(ch.len_utf16() as u32);
         }
+        self.clear_new_positions(start, self.len);
     }
 
     /// Appends codepoints with cluster values starting at zero.
@@ -843,6 +848,7 @@ impl Buffer {
                 ..GlyphInfo::default()
             };
         }
+        self.clear_new_positions(start, end);
         self.len = end;
     }
 
@@ -856,8 +862,23 @@ impl Buffer {
             return false;
         };
         slots.copy_from_slice(infos);
+        self.clear_new_positions(self.len, self.len + len);
         self.len += len;
         true
+    }
+
+    /// Zeroes the positions of the items `start..end` that are being appended.
+    ///
+    /// A buffer that has positions has one for every item, and the vector
+    /// holds what earlier contents left past `len`, including the glyph infos
+    /// that `sync` parks there. `set_length` does the same for what it adds.
+    #[inline]
+    fn clear_new_positions(&mut self, start: usize, end: usize) {
+        if self.have_positions {
+            if let Some(positions) = self.pos.get_mut(start..end) {
+                positions.fill(GlyphPosition::default());
+            }
+        }
     }
 
     /// Sets the pre-context for this buffer.
@@ -1584,30 +1605,26 @@ impl Buffer {
         debug_assert!(self.have_output);
         debug_assert!(self.idx <= self.len);
 
-        if !self.successful {
-            self.have_output = false;
-            self.out_len = 0;
-            self.idx = 0;
-            return false;
+        if self.successful {
+            self.next_glyphs(self.len - self.idx);
         }
+        let complete = self.successful;
+        if complete {
+            if self.have_separate_output {
+                // Swap info and pos buffers.
+                let info: Vec<GlyphPosition> = bytemuck::cast_vec(core::mem::take(&mut self.info));
+                let pos: Vec<GlyphInfo> = bytemuck::cast_vec(core::mem::take(&mut self.pos));
+                self.pos = info;
+                self.info = pos;
+            }
 
-        self.next_glyphs(self.len - self.idx);
-
-        if self.have_separate_output {
-            // Swap info and pos buffers.
-            let info: Vec<GlyphPosition> = bytemuck::cast_vec(core::mem::take(&mut self.info));
-            let pos: Vec<GlyphInfo> = bytemuck::cast_vec(core::mem::take(&mut self.pos));
-            self.pos = info;
-            self.info = pos;
-            self.have_separate_output = false;
+            self.len = self.out_len;
         }
-
-        self.len = self.out_len;
-
+        self.have_separate_output = false;
         self.have_output = false;
         self.out_len = 0;
         self.idx = 0;
-        true
+        complete
     }
 
     pub(crate) fn clear_output(&mut self) {
@@ -3124,6 +3141,27 @@ mod tests {
 
         assert_eq!(buffer.next_syllable(0), MAX_SYLLABLE_LENGTH);
         assert_eq!(buffer.next_syllable(MAX_SYLLABLE_LENGTH), buffer.len);
+    }
+
+    #[test]
+    fn failed_sync_drops_the_separate_output() {
+        for fail_during_copy in [false, true] {
+            let mut buffer = Buffer::new();
+            buffer.push_str("abc");
+            buffer.clear_output();
+            // Growing the text moves the output to the other vector.
+            buffer.replace_glyphs(1, 2, &[7, 8]);
+            assert!(buffer.have_separate_output);
+            if fail_during_copy {
+                buffer.max_len = buffer.len;
+            } else {
+                buffer.successful = false;
+            }
+            assert!(!buffer.sync());
+            assert!(!buffer.have_separate_output);
+            let out: Vec<u32> = buffer.out_info().iter().map(|info| info.glyph_id).collect();
+            assert_eq!(out, [u32::from(b'a'), u32::from(b'b'), u32::from(b'c')]);
+        }
     }
 
     #[test]
