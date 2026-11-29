@@ -53767,6 +53767,18 @@ fn indic_joiners_007() {
 }
 
 #[test]
+fn indic_joiners_008() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/63e224dcb3d559d590f80c83b832cfca789e5dcc.ttf",
+            "\u{200D}\u{200C}\u{0ACD}",
+            "--cluster-level=1",
+        ),
+        "[space=0+0|uni25CC=1+596|space=1+0|uni0ACD=2@-298,0+0]"
+    );
+}
+
+#[test]
 fn indic_malayalam_dot_reph_001() {
     assert_eq!(
         shape(

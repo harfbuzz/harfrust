@@ -13,7 +13,6 @@
 )]
 
 use crate::buffer::{HB_BUFFER_SCRATCH_FLAG_HAS_BROKEN_SYLLABLE, Buffer};
-use crate::ot::layout::{SyllableLookaheadMemo, MAX_SYLLABLE_LOOKAHEAD};
 
 %%{
   machine indic_syllable_machine;
@@ -68,6 +67,7 @@ vowel_syllable =	reph? V.n? (ZWJ | complex_syllable_tail);
 standalone_cluster =	((Repha|CS)? PLACEHOLDER | reph? DOTTEDCIRCLE).n? complex_syllable_tail;
 symbol_cluster =	symbol syllable_tail;
 broken_cluster =	reph? n? complex_syllable_tail;
+joiner_run =		z z+;
 other =			any;
 
 main := |*
@@ -77,6 +77,14 @@ main := |*
 	symbol_cluster		=> { found_syllable!(SyllableType::SymbolCluster); };
 	SMPst			=> { found_syllable!(SyllableType::NonIndicCluster); };
 	broken_cluster		=> { found_syllable!(SyllableType::BrokenCluster); buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_HAS_BROKEN_SYLLABLE; };
+	joiner_run		=> {
+		// Emit one syllable per joiner. Rescan the last one since it
+		// can start a cluster with the character that follows.
+		for i in ts..p {
+			found_syllable(i, i + 1, &mut syllable_serial, SyllableType::NonIndicCluster, buffer);
+		}
+		p -= 1;
+	};
 	other			=> { found_syllable!(SyllableType::NonIndicCluster); };
 *|;
 
@@ -102,7 +110,6 @@ pub fn find_syllables_indic(buffer: &mut Buffer) {
     let pe = buffer.len;
     let eof = buffer.len;
     let mut syllable_serial = 1u8;
-    let mut memo = SyllableLookaheadMemo::new();
 
     macro_rules! found_syllable {
         ($kind:expr) => {{
@@ -112,30 +119,9 @@ pub fn find_syllables_indic(buffer: &mut Buffer) {
 
     %%{
         write init;
-        getkey (category_at(buffer, &mut memo, p, ts, te, cs));
+        getkey (buffer.info.get(p).map_or(0, |info| info.indic_category() as u8));
         write exec;
     }%%
-}
-
-// Supplies the scanner's look-ahead category. Once the look-ahead has run
-// MAX_SYLLABLE_LOOKAHEAD past the last match, consult the memo (see
-// `SyllableLookaheadMemo`): a `(position, state)` pair an earlier token already
-// scanned through without matching is doomed again now, so hand the machine a
-// category no rule continues with, which makes it fall back to `te` exactly as
-// an unbounded scan eventually would. This keeps the scan linear on a joiner
-// run while leaving the output of every real syllable unchanged.
-fn category_at(
-    buffer: &Buffer,
-    memo: &mut SyllableLookaheadMemo,
-    p: usize,
-    ts: usize,
-    te: usize,
-    cs: i32,
-) -> u8 {
-    if p - ts.max(te) >= MAX_SYLLABLE_LOOKAHEAD && memo.is_doomed_revisit(p, ts, cs, buffer.len) {
-        return u8::MAX;
-    }
-    buffer.info.get(p).map_or(0, |info| info.indic_category() as u8)
 }
 
 // Called from every syllable action, so one shared copy keeps the machine small.
