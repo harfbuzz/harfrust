@@ -107,11 +107,68 @@ fn compile_slot(font: &ModelFont) -> WasmModuleSlot {
     // Fuel is what stops a module that does not stop by itself.
     let mut config = wasmi::Config::default();
     config.consume_fuel(true);
+    // Fuel and the memory allowance start with the instance. The module is
+    // compiled before that, all of it, and what it compiles to is kept for as
+    // long as the font is. These limits are what bound that: without them a
+    // function type may have a thousand parameters and results, and every
+    // two-byte call of one compiles to kilobytes.
+    config.enforced_limits(wasmi::EnforcedLimits::strict());
     let engine = Engine::new(&config);
+    // Not a module to show wasmi once it has limits: it would divide by zero.
+    if has_code_without_functions(bytes) {
+        return WasmModuleSlot::Unavailable;
+    }
     match Module::new(&engine, bytes) {
         Ok(module) if can_run(&module) => WasmModuleSlot::Compiled { engine, module },
         _ => WasmModuleSlot::Unavailable,
     }
+}
+
+/// Whether the module's code section says it has no functions and has bytes
+/// for them all the same.
+///
+/// A module like that is malformed, and wasmi would turn it down anyway. It
+/// is looked for here because wasmi 0.41, when it enforces limits, divides
+/// the size of the code section by its number of functions before it has
+/// validated either, and panics on this one.
+fn has_code_without_functions(module: &[u8]) -> bool {
+    const CODE_SECTION: u8 = 10;
+    // The sections follow the magic number and the version. Each is an id
+    // and a size in bytes, and then its contents.
+    let mut rest = module.get(8..).unwrap_or_default();
+    while let Some((&id, after_id)) = rest.split_first() {
+        let Some((size, contents)) = read_leb_u32(after_id) else {
+            return false;
+        };
+        if id == CODE_SECTION {
+            // The size is only what the section says: wasmi is shown the
+            // section before its contents are known to be there.
+            let Some((count, bodies)) = read_leb_u32(contents) else {
+                return false;
+            };
+            let count_len = (contents.len() - bodies.len()) as u32;
+            return count == 0 && size > count_len;
+        }
+        let size = usize::try_from(size).unwrap_or(usize::MAX);
+        let Some(after) = contents.get(size..) else {
+            return false;
+        };
+        rest = after;
+    }
+    false
+}
+
+/// Reads an unsigned LEB128 number of at most 32 bits from the start of
+/// `bytes`. Returns it and the bytes after it.
+fn read_leb_u32(bytes: &[u8]) -> Option<(u32, &[u8])> {
+    let mut value = 0;
+    for (index, byte) in bytes.iter().take(5).enumerate() {
+        value |= u32::from(byte & 0x7F) << (7 * index);
+        if byte & 0x80 == 0 {
+            return Some((value, bytes.get(index + 1..)?));
+        }
+    }
+    None
 }
 
 /// Whether the host has everything it needs before any guest code runs.
