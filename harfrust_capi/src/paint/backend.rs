@@ -612,21 +612,34 @@ pub(super) unsafe fn paint(
         }
     }
     use skrifa::bitmap::{BitmapData, BitmapFormat, BitmapStrikes, Origin};
-    use skrifa::instance::Size;
     let mut x_ppem = 0;
     let mut y_ppem = 0;
     // SAFETY: `font` is `NULL`, or live by this function's contract, and the
     // two outputs are locals for `hr_font_get_ppem` to write.
     unsafe { crate::hr_font_get_ppem(font, &raw mut x_ppem, &raw mut y_ppem) };
     let ppem = x_ppem.max(y_ppem);
-    let size = if ppem == 0 {
-        Size::unscaled()
-    } else {
-        Size::new(ppem as f32)
-    };
+    // A font with no size asks for the largest strike.
+    let requested = if ppem == 0 { f32::MAX } else { ppem as f32 };
     for format in [BitmapFormat::Cbdt, BitmapFormat::Sbix] {
+        // As in HarfBuzz, the strike chosen for the size answers for every
+        // glyph: the smallest that is large enough, or else the largest. A
+        // font chooses both how many strikes it has and how long each one's
+        // glyph index is, and strikes can share an index, so looking through
+        // every strike for one with the glyph costs the product of the two.
         let Some(bitmap) = BitmapStrikes::with_format(&face, format)
-            .and_then(|strikes| strikes.glyph_for_size(size, glyph))
+            .and_then(|strikes| {
+                strikes.iter().reduce(|best, strike| {
+                    let (best_ppem, strike_ppem) = (best.ppem(), strike.ppem());
+                    if (requested <= strike_ppem && strike_ppem < best_ppem)
+                        || (requested > best_ppem && strike_ppem > best_ppem)
+                    {
+                        strike
+                    } else {
+                        best
+                    }
+                })
+            })
+            .and_then(|strike| strike.get(glyph))
         else {
             continue;
         };
