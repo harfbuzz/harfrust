@@ -4,8 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use harfrust::{
-    font::Font, shape, Buffer, BufferFlags, ContentType, Direction, ShapeError, ShapeOptions,
-    ShaperFont,
+    font::Font, shape, Buffer, BufferFlags, ContentType, Direction, GlyphInfo, ShapeError,
+    ShapeOptions, ShaperFont,
 };
 
 fn test_instance() -> Font {
@@ -31,7 +31,7 @@ fn shape_with_instance(
     shape(&font, buffer, options)
 }
 
-fn ids_and_clusters(infos: &[harfrust::GlyphInfo]) -> Vec<(u32, u32)> {
+fn ids_and_clusters(infos: &[GlyphInfo]) -> Vec<(u32, u32)> {
     infos.iter().map(|i| (i.glyph_id, i.cluster)).collect()
 }
 
@@ -93,6 +93,38 @@ fn glyph_positions_mut_allocates_on_demand() {
     assert!(positions
         .iter()
         .all(|p| p.x_advance == 0 && p.y_advance == 0));
+}
+
+#[test]
+fn appended_items_do_not_take_over_old_positions() {
+    // Every way of appending, to a buffer emptied by length and to one only
+    // shortened: the new items get zeroed positions, as a fresh buffer's do,
+    // and not those of the items that were there before.
+    let appenders: [fn(&mut Buffer); 6] = [
+        |buffer| buffer.push('x' as u32, 0),
+        |buffer| buffer.push_str("xx"),
+        |buffer| buffer.push_latin1(b"xx", 0),
+        |buffer| buffer.push_utf16(&[0x78, 0xD83D, 0xDE00], 0),
+        |buffer| buffer.push_codepoints(&[0x78, 0x78]),
+        |buffer| assert!(buffer.push_glyph_infos(&[GlyphInfo::default(); 2])),
+    ];
+    for append in appenders {
+        for kept in [0, 1] {
+            let mut buffer = Buffer::new();
+            buffer.push_str(TEXT);
+            for position in buffer.glyph_positions_mut() {
+                position.x_advance = 7;
+            }
+            assert!(buffer.set_length(kept));
+            append(&mut buffer);
+            append(&mut buffer);
+
+            let positions = buffer.glyph_positions_mut();
+            assert!(positions.len() > kept + 1);
+            assert!(positions[kept..].iter().all(|p| p.x_advance == 0));
+            assert!(positions[..kept].iter().all(|p| p.x_advance == 7));
+        }
+    }
 }
 
 #[test]
