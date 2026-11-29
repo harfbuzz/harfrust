@@ -23,10 +23,12 @@ use core::fmt::Write as _;
 #[allow(unused_imports)]
 use core_maths::CoreFloat as _;
 
+use read_fonts::limits::MAX_RECURSION_DEPTH;
 use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
 use read_fonts::model::{Font as ModelFont, Kind, Source};
+use read_fonts::tables::layout::Condition;
 use read_fonts::types::{F2Dot14, GlyphId, Tag as RawTag};
-use read_fonts::{FontRef, TableProvider};
+use read_fonts::{FontRef, ReadError, TableProvider};
 use wasmi::{core::ValType, Caller, Engine, Extern, ExternType, Linker, Memory, Module, Store};
 
 use crate::wasm::allocator::{free_field, host_alloc, store_alloc, Heap};
@@ -710,6 +712,121 @@ fn bytes_for(count: u32, item_size: u32) -> Option<u32> {
     count.checked_mul(item_size)
 }
 
+/// Charges the module for selecting feature variations at a location of
+/// `font` that nothing has used yet: a new face, or a font moved to new
+/// coordinates.
+///
+/// The first import to use such a location tests the feature variation
+/// records of GSUB and GPOS against it, one after another, until one matches.
+/// That is up to a unit for each record and for each condition of its set,
+/// and records can share a set, so a small font can ask for a great deal of
+/// it. Counting means walking the same records, so the walk pays as it goes
+/// and cannot outrun the fuel either.
+fn charge_feature_variations<T>(caller: &mut Caller<'_, T>, font: &ModelFont) -> bool {
+    let tables = font.tables();
+    // A condition on a variable value adds up a delta from GDEF's store: a
+    // term for each region of its delta set, each of them over all the axes.
+    // The default location has no deltas to add up.
+    let store = tables
+        .gdef()
+        .ok()
+        .and_then(|gdef| gdef.item_var_store())
+        .and_then(Result::ok)
+        .filter(|_| !font.normalized_coords().is_empty());
+    let axes = store
+        .as_ref()
+        .and_then(|store| store.variation_region_list().ok())
+        .map_or(0, |regions| u64::from(regions.axis_count()));
+    let delta_cost = |index: u32| {
+        store
+            .as_ref()
+            .and_then(|store| store.item_variation_data().get((index >> 16) as usize)?.ok())
+            .map_or(0, |data| u64::from(data.region_index_count()) * (1 + axes))
+    };
+    let gsub = tables
+        .gsub()
+        .ok()
+        .and_then(|gsub| gsub.feature_variations());
+    let gpos = tables
+        .gpos()
+        .ok()
+        .and_then(|gpos| gpos.feature_variations());
+    for variations in [gsub, gpos].into_iter().flatten().flatten() {
+        let records = variations.feature_variation_records();
+        if !spend(caller, records.len() as u64) {
+            return false;
+        }
+        for record in records {
+            // A record with no condition set matches everywhere, so the
+            // search never gets past it.
+            if record.condition_set_offset().is_null() {
+                break;
+            }
+            let Some(Ok(set)) = record.condition_set(variations.offset_data()) else {
+                continue;
+            };
+            let conditions = set.conditions();
+            if !charge_conditions(
+                caller,
+                conditions.len(),
+                conditions.iter(),
+                &delta_cost,
+                MAX_RECURSION_DEPTH,
+            ) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Charges the module for testing `count` conditions and the ones they hold,
+/// `depth` levels down, which is as far as read-fonts follows them.
+///
+/// read-fonts stops at the first condition that settles the answer, and
+/// gives a set up after 65536 tests. Where either happens depends on the
+/// location, so this charges for all the conditions there are.
+fn charge_conditions<'a, T>(
+    caller: &mut Caller<'_, T>,
+    count: usize,
+    conditions: impl Iterator<Item = Result<Condition<'a>, ReadError>>,
+    delta_cost: &impl Fn(u32) -> u64,
+    depth: usize,
+) -> bool {
+    if depth == 0 {
+        return true;
+    }
+    // Paid before the conditions are read, as reading them is work too.
+    if !spend(caller, count as u64) {
+        return false;
+    }
+    for condition in conditions {
+        let charged = match condition {
+            // An axis range is the unit just paid for.
+            Ok(Condition::Format1AxisRange(_)) | Err(_) => true,
+            Ok(Condition::Format2VariableValue(condition)) => {
+                spend(caller, delta_cost(condition.var_index()))
+            }
+            Ok(Condition::Format3And(condition)) => {
+                let held = condition.conditions();
+                charge_conditions(caller, held.len(), held.iter(), delta_cost, depth - 1)
+            }
+            Ok(Condition::Format4Or(condition)) => {
+                let held = condition.conditions();
+                charge_conditions(caller, held.len(), held.iter(), delta_cost, depth - 1)
+            }
+            Ok(Condition::Format5Negate(condition)) => {
+                let held = core::iter::once(condition.condition());
+                charge_conditions(caller, 1, held, delta_cost, depth - 1)
+            }
+        };
+        if !charged {
+            return false;
+        }
+    }
+    true
+}
+
 // ---------------------------------------------------------------------------
 // Buffer exchange
 // ---------------------------------------------------------------------------
@@ -1159,6 +1276,10 @@ fn api_face_create<'a, 'b, 'c>(
     let Some(font) = ModelFont::new(data, index) else {
         return 0;
     };
+    // Nothing has selected feature variations for this face yet.
+    if !charge_feature_variations(&mut caller, &font) {
+        return 0;
+    }
     let state = caller.data_mut();
     state.faces.push(Some(WasmFace { font }));
     state.object_bytes += u64::from(length);
@@ -1299,6 +1420,7 @@ fn api_font_get_face<'a, 'b, 'c>(mut caller: Caller<'_, Host<'a, 'b, 'c>>, font_
         return ROOT_FACE_TOKEN as i32;
     }
     let state = caller.data_mut();
+    let can_create_object = state.can_create_object();
     let Some(entry) = guest_slot(font_token as u32)
         .and_then(|slot| state.fonts.get_mut(slot))
         .and_then(Option::as_mut)
@@ -1310,15 +1432,17 @@ fn api_font_get_face<'a, 'b, 'c>(mut caller: Caller<'_, Host<'a, 'b, 'c>>, font_
             .and_then(|slot| state.faces.get(slot))
             .is_some_and(Option::is_some);
     if !face_is_live {
+        if !can_create_object {
+            return 0;
+        }
         // The guest destroyed the face and kept the font. The font holds the
         // data, so give the face a new token for it, as HarfBuzz does.
-        let (Source::Blob(_), Kind::Sfnt(_, index)) = (entry.font.source(), entry.font.kind())
-        else {
+        let (Source::Blob(_), Kind::Sfnt(..)) = (entry.font.source(), entry.font.kind()) else {
             return 0;
         };
-        let Some(font) = ModelFont::new(entry.font.source().clone(), index) else {
-            return 0;
-        };
+        // The font at its default location is its face. Reading the data
+        // again would make one that has every cache to fill anew.
+        let font = entry.font.default_instance();
         state.faces.push(Some(WasmFace { font }));
         entry.face = u32::try_from(state.faces.len() + 1).unwrap_or(0);
     }
@@ -1600,6 +1724,23 @@ fn api_font_set_coords<'a, 'b, 'c>(
         };
         coords.push(F2Dot14::from_bits(value as i16));
     }
+    let Some(entry) = guest_slot(token)
+        .and_then(|slot| caller.data().fonts.get(slot))
+        .and_then(Option::as_ref)
+    else {
+        return 0;
+    };
+    let font = entry
+        .font
+        .instance_builder()
+        .normalized_coords(coords)
+        .build();
+    // The instance has selected no feature variations, whatever the one it
+    // replaces had. Coordinates that leave the font at its default location
+    // make no instance: that location is the face's, and is paid for.
+    if !font.normalized_coords().is_empty() && !charge_feature_variations(&mut caller, &font) {
+        return 0;
+    }
     let state = caller.data_mut();
     let Some(entry) = guest_slot(token)
         .and_then(|slot| state.fonts.get_mut(slot))
@@ -1607,11 +1748,7 @@ fn api_font_set_coords<'a, 'b, 'c>(
     else {
         return 0;
     };
-    entry.font = entry
-        .font
-        .instance_builder()
-        .normalized_coords(coords)
-        .build();
+    entry.font = font;
     1
 }
 
