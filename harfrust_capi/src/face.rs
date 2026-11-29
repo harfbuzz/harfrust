@@ -245,6 +245,7 @@ pub struct hr_face_t {
     pub(crate) plans: PlanCache,
     /// Whether the `feat` table's setting arrays are in proportion to its size.
     pub(crate) feat_sane: OnceLock<bool>,
+    pub(crate) name_index: OnceLock<crate::ot_name::NameIndex>,
     /// The SFNT assembled for Skrifa and its outlines, built on first use by
     /// `rendering`. Image blobs handed to paint callbacks share the SFNT.
     #[cfg(feature = "draw")]
@@ -371,6 +372,7 @@ impl Object for hr_face_t {
                     table_tags: None,
                     plans: PlanCache::default(),
                     feat_sane: OnceLock::new(),
+                    name_index: OnceLock::new(),
                     #[cfg(feature = "draw")]
                     render_data: OnceLock::new(),
                 })
@@ -461,6 +463,7 @@ pub unsafe extern "C" fn hr_face_create_or_fail(
         table_tags: None,
         plans: PlanCache::default(),
         feat_sane: OnceLock::new(),
+        name_index: OnceLock::new(),
         #[cfg(feature = "draw")]
         render_data: OnceLock::new(),
     })
@@ -523,6 +526,7 @@ pub unsafe extern "C" fn hr_face_create_for_tables(
         table_tags: None,
         plans: PlanCache::default(),
         feat_sane: OnceLock::new(),
+        name_index: OnceLock::new(),
         #[cfg(feature = "draw")]
         render_data: OnceLock::new(),
     });
