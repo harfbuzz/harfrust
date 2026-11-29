@@ -8,20 +8,21 @@ use alloc::{collections::BTreeSet, sync::Arc, vec::Vec};
 use lookup::{CachedLookup, ClassDef, Coverage, LookupCache};
 use read_fonts::model::Tables;
 use read_fonts::{
+    limits::MAX_RECURSION_DEPTH,
     tables::{
         gdef::Gdef,
         gpos::{AnchorTable, DeviceOrVariationIndex, Gpos},
         gsub::{FeatureList, FeatureVariations, Gsub, ScriptList},
         layout::{
-            Feature as LayoutFeature, FeatureLookups, LangSys, LookupConditionRecord,
+            Condition, Feature as LayoutFeature, FeatureLookups, LangSys, LookupConditionRecord,
             LookupVariationRecord, LookupVariations, Script as LayoutScript,
             SelectedFeatureVariations,
         },
         varc::CoverageTable,
         variations::{DeltaSetIndex, ItemVariationStore},
     },
-    types::{F2Dot14, FixedSize, GlyphId},
-    FontData, ReadError, TableProvider,
+    types::{F2Dot14, F48Dot16, FixedSize, GlyphId},
+    FontData, FontRead, ReadError, TableProvider,
 };
 use yoke::{Yoke, Yokeable};
 
@@ -535,9 +536,22 @@ impl<'a> OtData<'a> {
     /// bounds. HarfRust evaluates every region afresh, so it charges the
     /// region-by-axis walk instead, until it caches region scalars too.
     pub(super) fn compute_delta(&self, index: DeltaSetIndex, max_ops: &mut i32) -> Option<f32> {
+        // Keep the delta fractional; the caller rounds once when scaling.
+        let delta = self.compute_exact_delta(index, max_ops)?;
+        Some(delta.to_f64() as f32)
+    }
+
+    /// [`Self::compute_delta`] at the store's full precision, for the
+    /// variable conditions of lookup variations, which test the sign of an
+    /// unrounded sum.
+    pub(super) fn compute_exact_delta(
+        &self,
+        index: DeltaSetIndex,
+        max_ops: &mut i32,
+    ) -> Option<F48Dot16> {
         const AXIS_STEPS_PER_OP: u32 = 64;
         let Some(store) = self.var_store() else {
-            return Some(0.0);
+            return Some(F48Dot16::ZERO);
         };
         let regions = store
             .item_variation_data()
@@ -554,9 +568,7 @@ impl<'a> OtData<'a> {
         if *max_ops < 0 {
             return None;
         }
-        // Keep the delta fractional; the caller rounds once when scaling.
-        let delta = store.compute_delta(index, self.coords).unwrap_or_default();
-        Some(delta.to_f64() as f32)
+        Some(store.compute_delta(index, self.coords).unwrap_or_default())
     }
 
     /// Resolves an anchor at `coords`, charging its deltas to `max_ops`.
@@ -619,19 +631,34 @@ impl<'a> LayoutTable<'a> {
     /// Each list is counted once, as when the variations are applied, but
     /// lists at different offsets may overlap, so the total is not bounded
     /// by the size of the table.
-    pub(crate) fn lookup_variation_len(&self, feature_index: u16) -> usize {
+    ///
+    /// Nor is what a plan walks for its features: they may share their
+    /// condition records, and the records their conditions. So the records
+    /// and conditions of the feature are charged to `budget` before they are
+    /// walked, here and when the variations are applied, and nothing is
+    /// walked once it cannot cover them.
+    pub(crate) fn lookup_variation_len(
+        &self,
+        feature_index: u16,
+        budget: &Budget,
+    ) -> Result<usize, Exhausted> {
         let Some(table) = self.feature_lookups(feature_index) else {
-            return 0;
+            return Ok(0);
         };
+        let records = table.lookup_condition_records();
+        budget.work(records.len())?;
+        for record in records {
+            let condition = record.condition_offset().offset().to_u32();
+            condition_work(table.offset_data(), condition, MAX_RECURSION_DEPTH, budget)?;
+        }
         let mut offsets = BTreeSet::new();
-        table
-            .lookup_condition_records()
+        Ok(records
             .iter()
             .filter(|record| offsets.insert(record.lookup_index_list_offset().to_u32()))
             .filter_map(|record| record.lookup_index_list(table.offset_data()).ok())
             .fold(0, |len: usize, list| {
                 len.saturating_add(usize::from(list.lookup_index_count()))
-            })
+            }))
     }
 
     /// The conditional lookups of a feature, if it has readable ones.
@@ -828,6 +855,37 @@ impl<'a> LayoutTable<'a> {
             Some((index, records.get(usize::from(index))?.feature_tag()))
         })
     }
+}
+
+/// Charges `budget` for evaluating the condition at `offset` of `data`: a
+/// unit for each condition offset the evaluation can follow, null or not,
+/// down to the depth it stops at. Conditions may share children, so a small
+/// table can hold many.
+fn condition_work(
+    data: FontData,
+    offset: u32,
+    depth: usize,
+    budget: &Budget,
+) -> Result<(), Exhausted> {
+    budget.work(1)?;
+    if offset == 0 || depth == 0 {
+        return Ok(());
+    }
+    let Some(Ok(condition)) = data.split_off(offset as usize).map(Condition::read) else {
+        return Ok(());
+    };
+    let (data, children) = match &condition {
+        Condition::Format3And(and) => (and.offset_data(), and.condition_offsets()),
+        Condition::Format4Or(or) => (or.offset_data(), or.condition_offsets()),
+        Condition::Format5Negate(not) => {
+            let child = not.condition_offset().to_u32();
+            return condition_work(not.offset_data(), child, depth - 1, budget);
+        }
+        _ => return Ok(()),
+    };
+    children
+        .iter()
+        .try_for_each(|child| condition_work(data, child.get().to_u32(), depth - 1, budget))
 }
 
 use crate::algs::HB_CODEPOINT_ENCODE3 as encode3;
