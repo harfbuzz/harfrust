@@ -269,34 +269,33 @@ fn terminal_image_protocol() -> Option<&'static str> {
 /// Writes an inline image to the terminal using the appropriate protocol.
 fn write_terminal_image(png: &[u8], protocol: &str) -> Result<(), String> {
     let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png);
-    let output = match protocol {
-        "iterm2" => format!(
-            "\x1b]1337;File=inline=1;size={}:{}\x07\n",
+    let mut output = io::stdout().lock();
+    match protocol {
+        "iterm2" => writeln!(
+            output,
+            "\x1b]1337;File=inline=1;size={}:{}\x07",
             encoded.len(),
             encoded
         ),
-        "kitty" => {
-            // Kitty protocol: https://sw.kovidgoyal.net/kitty/graphics-protocol.html
-            const CHUNK_SIZE: usize = 4096;
-            let mut result = String::new();
-            for (i, chunk) in encoded.as_bytes().chunks(CHUNK_SIZE).enumerate() {
-                if i == 0 {
-                    result.push_str("\x1b_Ga=T,f=100,m=");
-                } else {
-                    result.push_str("\x1b_Gm=");
-                }
-                result.push_str(&String::from_utf8_lossy(chunk));
-                result.push_str("\x1b\\\n");
-            }
-            result
-        }
+        "kitty" => write_kitty_image(output, encoded.as_bytes()),
         _ => return Err(format!("Unknown terminal protocol: {protocol}")),
-    };
+    }
+    .map_err(|e| format!("Error: writing to terminal: {e}"))
+}
 
-    io::stdout()
-        .lock()
-        .write_all(output.as_bytes())
-        .map_err(|e| format!("Error: writing to terminal: {e}"))
+/// Sends base64 PNG data using the Kitty graphics protocol's chunked transfer.
+/// <https://sw.kovidgoyal.net/kitty/graphics-protocol/#remote-client>
+fn write_kitty_image(mut output: impl Write, encoded: &[u8]) -> io::Result<()> {
+    let chunks = encoded.chunks(4096);
+    let count = chunks.len();
+    for (i, chunk) in chunks.enumerate() {
+        let fields = if i == 0 { "a=T,f=100," } else { "" };
+        let more = u8::from(i + 1 < count);
+        write!(output, "\x1b_G{fields}m={more};")?;
+        output.write_all(chunk)?;
+        output.write_all(b"\x1b\\")?;
+    }
+    writeln!(output)
 }
 
 /// Parses command-line arguments and renders the text to a file.
@@ -487,7 +486,7 @@ pub fn render(args: &Args) -> Result<Pixmap, String> {
     let x_mult = (args.font_size.0 as f64 / upem as f64) as f32;
     let y_mult = (args.font_size.1 as f64 / upem as f64) as f32;
     let line_box = if vertical {
-        metrics.vhea_line.or(metrics.hhea_line)
+        metrics.vhea_line
     } else if metrics.use_typo_metrics {
         metrics.typo_line.or(metrics.hhea_line)
     } else {
@@ -496,14 +495,18 @@ pub fn render(args: &Args) -> Result<Pixmap, String> {
     // Vertical line metrics are measured across the baseline, so they scale
     // on x rather than y.
     let across = if vertical { x_mult } else { y_mult };
-    let (ascent, descent, line_gap) =
-        line_box.map_or((0.8 * upem * across, 0.2 * upem * across, 0.0), |line| {
-            (
-                line.ascender.to_f32() * across,
-                -line.descender.to_f32() * across,
-                line.line_gap.to_f32() * across,
-            )
-        });
+    let (ascent, descent, line_gap) = if let Some(line) = line_box {
+        (
+            line.ascender.to_f32() * across,
+            -line.descender.to_f32() * across,
+            line.line_gap.to_f32() * across,
+        )
+    } else if vertical {
+        let half_em = 0.5 * upem * x_mult;
+        (half_em, half_em, 0.0)
+    } else {
+        (0.8 * upem * y_mult, 0.2 * upem * y_mult, 0.0)
+    };
     let leading = ascent + descent + line_gap + args.line_space;
 
     // The box the text occupies before any glyph is drawn, as hb-view
@@ -520,8 +523,8 @@ pub fn render(args: &Args) -> Result<Pixmap, String> {
     }
     let (mut min_x, mut max_x, mut min_y, mut max_y) = if vertical {
         (
-            -((line_count - 1.0) * leading + ascent),
-            descent,
+            -((line_count - 1.0) * leading + descent),
+            ascent,
             -max_advance.max(0.0),
             0.0,
         )
@@ -713,6 +716,32 @@ mod tests {
     }
 
     #[test]
+    fn kitty_marks_a_single_full_chunk_as_final() {
+        let payload = "A".repeat(4096);
+        let mut output = Vec::new();
+        write_kitty_image(&mut output, payload.as_bytes()).unwrap();
+        assert_eq!(
+            output,
+            format!("\x1b_Ga=T,f=100,m=0;{payload}\x1b\\\n").as_bytes()
+        );
+    }
+
+    #[test]
+    fn kitty_marks_continuation_and_final_chunks() {
+        let first = "A".repeat(4096);
+        let middle = "B".repeat(4096);
+        let payload = format!("{first}{middle}YQ==");
+        let mut output = Vec::new();
+        write_kitty_image(&mut output, payload.as_bytes()).unwrap();
+        let expected = format!(
+            "\x1b_Ga=T,f=100,m=1;{first}\x1b\\\
+             \x1b_Gm=1;{middle}\x1b\\\
+             \x1b_Gm=0;YQ==\x1b\\\n"
+        );
+        assert_eq!(output, expected.as_bytes());
+    }
+
+    #[test]
     fn renders_text_as_an_image() {
         let pixmap = render(&args(&["hr-view", ROBOTO, "Hello"])).unwrap();
         assert!(pixmap.width() > 100);
@@ -789,6 +818,46 @@ mod tests {
         let two = render(&args(&["hr-view", ROBOTO, "one\ntwo", "--font-size=32"])).unwrap();
         assert!(two.height() > one.height());
         assert!(two.width() >= one.width());
+    }
+
+    #[test]
+    fn vertical_ascent_is_right_of_the_baseline() {
+        let font = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../harfrust/tests/fonts/negative-var-advances.ttf"
+        );
+        let image = render(&args(&[
+            "hr-view",
+            font,
+            "AB",
+            "--direction=ttb",
+            "--font-size=64",
+        ]))
+        .unwrap();
+        // With this font's asymmetric vhea metrics, the ink extends left of
+        // the logical column and reaches the 16 px image margin.
+        assert_eq!(image.width(), 100);
+        assert!((0..image.height()).any(|y| image.pixel(16, y).unwrap().red() < 255));
+    }
+
+    #[test]
+    fn vertical_columns_without_vhea_are_one_em_wide() {
+        // Roboto has no vhea. Each column takes one horizontal em (64 px)
+        // with zero line gap, even when the vertical font size differs.
+        for (text, width) in [("a", 96), ("a\nb", 160)] {
+            let image = render(&args(&[
+                "hr-view",
+                ROBOTO,
+                text,
+                "--direction=ttb",
+                "--font-size=64,32",
+            ]))
+            .unwrap();
+            assert_eq!(image.width(), width);
+            // The 'a' straddles the baseline of the rightmost column.
+            let baseline = width - 16 - 32;
+            assert!((0..image.height()).any(|y| image.pixel(baseline, y).unwrap().red() < 128));
+        }
     }
 
     #[test]
