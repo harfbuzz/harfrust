@@ -20,7 +20,9 @@ pub struct hr_set_t {
 
 /// A lazy index of the underlying bitset's stored ranges. For inverted sets
 /// these are exclusions, so inversion leaves the index unchanged. Mutations
-/// update only affected entries instead of rebuilding a snapshot on each query.
+/// update only affected entries instead of rebuilding a snapshot on each query,
+/// except that a set operation drops the index when its other operand has far
+/// more ranges than the index holds.
 #[derive(Default)]
 pub(crate) struct SetValues {
     values: IntSet<u32>,
@@ -41,6 +43,11 @@ enum IndexOperation {
     Subtract,
     ReverseSubtract,
 }
+
+/// How many more stored ranges than the index holds a set operation's other
+/// operand may have and still be replayed into the index. Without any slack
+/// a small index would be dropped and rebuilt around every small operand.
+const INDEX_REPLAY_SLACK: usize = 64;
 
 fn index_insert(index: &mut BTreeMap<u32, u32>, mut first: u32, mut last: u32) {
     if let Some((&previous_first, &previous_last)) = index.range(..=first).next_back() {
@@ -278,7 +285,18 @@ impl SetValues {
             SetOperation::Subtract => self.values.subtract(&other.values),
         }
         if let Some(index) = self.ranges.get_mut() {
-            index_operation(index, other.stored_ranges(), index_op);
+            // Replaying costs a step per stored range of `other`, however few
+            // the index holds, while the bitsets above merged page by page.
+            // Replay only an operand about the size of the index or smaller;
+            // the probe reads no further than that. For a larger one, drop
+            // the index and let the next query that needs it rebuild it from
+            // the result, at a cost comparable to the replay's.
+            let most = index.len().saturating_add(INDEX_REPLAY_SLACK);
+            if other.stored_ranges().nth(most).is_some() {
+                self.ranges.take();
+            } else {
+                index_operation(index, other.stored_ranges(), index_op);
+            }
         }
     }
 
@@ -691,17 +709,23 @@ pub unsafe extern "C" fn hr_set_intersects(
     let set = unsafe { object::or_empty(set) };
     // SAFETY: `other` is `NULL`, or live by this function's contract.
     let other = unsafe { object::or_empty(other) };
-    let mut a = set.ranges();
-    let mut b = other.ranges();
-    let (mut x, mut y) = (a.next(), b.next());
-    while let (Some(ar), Some(br)) = (&x, &y) {
-        if ar.end() < br.start() {
-            x = a.next();
-        } else if br.end() < ar.start() {
-            y = b.next();
-        } else {
+    // Plain sets compare page by page, as HarfBuzz does.
+    if !set.values.is_inverted() && !other.values.is_inverted() {
+        return set.values.intersects_set(&other.values).into();
+    }
+    // An inverted IntSet counts the invalid value as a member. Leapfrog
+    // instead: seek each set to the other's next member rather than walking
+    // the ranges in between, which would make testing a few values against a
+    // set of many ranges cost as much as enumerating that set.
+    let (mut seeker, mut sought) = (set, other);
+    let mut value = seeker.next(0);
+    while value != HR_SET_VALUE_INVALID {
+        let next = sought.next(value);
+        if next == value {
             return 1;
         }
+        value = next;
+        (seeker, sought) = (sought, seeker);
     }
     0
 }
@@ -731,15 +755,18 @@ pub unsafe extern "C" fn hr_set_is_subset(
     let set = unsafe { object::or_empty(set) };
     // SAFETY: `larger_set` is `NULL`, or live by this function's contract.
     let larger = unsafe { object::or_empty(larger_set) };
-    let mut larger_ranges = larger.ranges();
-    let mut covering = larger_ranges.next();
+    // Plain sets compare page by page, as HarfBuzz does.
+    if !set.values.is_inverted() && !larger.values.is_inverted() {
+        return set.values.is_subset(&larger.values).into();
+    }
+    // An inverted IntSet counts the invalid value as a member. Seek to each
+    // range instead of walking `larger_set` up to it, which would make testing
+    // a few values against a set of many ranges cost as much as enumerating
+    // that set.
     for range in set.ranges() {
-        while covering.as_ref().is_some_and(|r| r.end() < range.start()) {
-            covering = larger_ranges.next();
-        }
-        if !covering
-            .as_ref()
-            .is_some_and(|r| r.start() <= range.start() && r.end() >= range.end())
+        if !larger
+            .next_range(*range.start())
+            .is_some_and(|r| r.start() == range.start() && r.end() >= range.end())
         {
             return 0;
         }
