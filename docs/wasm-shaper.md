@@ -51,8 +51,9 @@ every shaping call, so guest state cannot leak between runs. Guest linear
 memory is accessed through `Memory::read`/`write`. The host allocates the
 blocks it hands the module — the arrays a copy function fills in, and the
 features passed to `shape` — from pages it adds above the memory the guest has
-already grown. The bookkeeping is kept beside the memory as a list of blocks by
-offset, since the memory can move when it grows; a block the module returns
+already grown. The host tracks blocks by offset and free blocks by size. It
+keeps both indices outside guest memory so they stay valid when memory grows.
+A block the module returns
 with `blob_free`, `coords_free`, `glyph_outline_free`, `features_free` or
 `buffer_contents_free` is handed out again before more pages are taken. Pages
 are taken four at a time, or as many as a larger block needs, and a module with
