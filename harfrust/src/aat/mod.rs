@@ -44,7 +44,11 @@ impl AatCache {
         self.tables.as_ref().map_or(&EMPTY_AAT_TABLES, Yoke::get)
     }
 
-    pub fn new(tables: Option<Arc<Tables>>, ot_cache: &OtCache) -> Self {
+    pub fn new(
+        tables: Option<Arc<Tables>>,
+        ot_cache: &OtCache,
+        outer: Option<Arc<Budget>>,
+    ) -> Self {
         let active_gdef_len = if ot_cache.has_gdef {
             ot_cache.gdef_len
         } else {
@@ -72,7 +76,7 @@ impl AatCache {
                     CachedAatTables::new(tables, gsub_len, active_gdef_len)
                 })
             }),
-            budget: Budget::for_table_bytes(bytes),
+            budget: Budget::for_table_bytes(bytes).within(outer),
         }
     }
 }

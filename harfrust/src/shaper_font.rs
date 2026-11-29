@@ -1,6 +1,8 @@
 //! The font data and callbacks visible to a shaping operation.
 
+use crate::budget::Budget;
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use core::{mem::size_of, ops::Deref, ptr, slice};
 use read_fonts::tables::cmap::{Cmap, CmapSubtable, MapVariant, UvsSubtable};
 use read_fonts::types::GlyphId;
@@ -156,6 +158,16 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
             }
             self.font.glyph_name(glyph)
         })
+    }
+
+    #[cfg(feature = "wasm")]
+    pub(crate) fn glyph_names_to_cache(&self) -> u64 {
+        if self.glyph_names.is_some_and(|cache| cache.get().is_none()) {
+            let count = (self.font.num_glyphs() as usize).min(MAX_CACHED_GLYPH_NAMES);
+            (count * size_of::<GlyphName>()) as u64
+        } else {
+            0
+        }
     }
 
     /// Maps a character through the configured callbacks.
@@ -702,11 +714,13 @@ pub(crate) struct LayoutCache {
 }
 
 impl LayoutCache {
-    pub(crate) fn new(font: &Font) -> Self {
+    /// The preprocessing allowances are part of `outer`, if there is one.
+    /// See [`Budget::within`].
+    pub(crate) fn new(font: &Font, outer: Option<Arc<Budget>>) -> Self {
         let tables = font.tables();
         let host = crate::font::_font_interop::_table_cache_host(font);
-        let ot = OtCache::new(host.clone());
-        let aat = AatCache::new(host, &ot);
+        let ot = OtCache::new(host.clone(), outer.clone());
+        let aat = AatCache::new(host, &ot, outer);
         let apply_trak = tables.trak_data().is_some() && tables.stat_data().is_some();
         Self {
             ot,
@@ -725,8 +739,19 @@ impl LayoutCache {
 /// Returns cached layout data, or `None` if the read-fonts interop slot
 /// contains an unexpected type.
 pub(crate) fn layout_cache(font: &Font) -> Option<&LayoutCache> {
+    layout_cache_within(font, None)
+}
+
+/// Returns cached layout data as [`layout_cache`] does. If this is what
+/// makes it, its preprocessing allowances are part of `outer`: the eager
+/// work done here, and what its lookups and accelerators take when they are
+/// first used.
+pub(crate) fn layout_cache_within<'a>(
+    font: &'a Font,
+    outer: Option<&Arc<Budget>>,
+) -> Option<&'a LayoutCache> {
     let data = crate::font::_font_interop::_get_or_init_shaping_data(font, || {
-        Box::new(LayoutCache::new(font))
+        Box::new(LayoutCache::new(font, outer.cloned()))
     });
     let cache = data.downcast_ref::<LayoutCache>()?;
     Some(cache)
@@ -849,7 +874,7 @@ mod tests {
                 .map(|data| Blob::from(data.as_bytes().to_vec()))
         }));
         let font = Font::new(tables, 0).unwrap();
-        let cache = LayoutCache::new(&font);
+        let cache = LayoutCache::new(&font, None);
 
         loads.store(0, Ordering::Relaxed);
         let ot_data = OtData::new(
@@ -942,7 +967,10 @@ mod tests {
         let cached = shaper.glyph_name(GlyphId::new(0xFFFF)).unwrap();
         assert_eq!(cached.as_str(), "gid65535");
         assert!(cached.is_synthesized());
-        assert!(font.glyph_name(GlyphId::new(0x10000)).unwrap().is_synthesized());
+        assert!(font
+            .glyph_name(GlyphId::new(0x10000))
+            .unwrap()
+            .is_synthesized());
         assert!(shaper.glyph_name(GlyphId::new(0x10000)).is_none());
     }
 

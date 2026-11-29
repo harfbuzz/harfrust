@@ -200,14 +200,14 @@ impl OtCache {
         self.tables.as_ref().map_or(&EMPTY_TABLES, Yoke::get)
     }
 
-    pub fn new(tables: Option<Arc<Tables>>) -> Self {
+    pub fn new(tables: Option<Arc<Tables>>, outer: Option<Arc<Budget>>) -> Self {
         let bytes = tables.as_deref().map_or(0, |tables| {
             [tables.gsub_data(), tables.gpos_data(), tables.gdef_data()]
                 .into_iter()
                 .flatten()
                 .fold(0usize, |bytes, data| bytes.saturating_add(data.len()))
         });
-        let budget = Arc::new(Budget::for_table_bytes(bytes));
+        let budget = Arc::new(Budget::for_table_bytes(bytes).within(outer));
         let cached = tables.clone().map(|tables| {
             Yoke::attach_to_cart(tables, |tables| CachedTables::new(tables, &budget))
         });

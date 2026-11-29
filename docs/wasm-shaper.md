@@ -123,8 +123,9 @@ and that instance gets:
   lookup also charges for directory records.
 - **Memory.** 32 MiB, plus twice the size of the font, plus 128 times the
   size of the buffer's contents. The data of the faces that the module
-  creates, which the host holds, counts against the same allowance, and a
-  module can create 256 faces and fonts.
+  creates and their derived layout and glyph-name caches draw on a separate
+  host allowance of the same size. Recreated face handles count towards the
+  limit of 256 faces and fonts.
 - **Buffer length.** The per-text limits that HarfBuzz installs around every
   shaper: 512 items for each item the module was given, and never fewer than
   65536. `buffer_set_contents` refuses a longer buffer. Nested OpenType shaping shares the original length limit and remaining

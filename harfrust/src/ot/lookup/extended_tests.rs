@@ -191,7 +191,7 @@ fn apply_nested_context_cached(
         0,
     )
     .unwrap();
-    let cache = LayoutCache::new(&font);
+    let cache = LayoutCache::new(&font, None);
     let ot = OtData::new(&cache.ot, &[], layout::SelectedFeatureVariations::default());
     let lookups = if is_subst {
         ot.gsub().unwrap().lookups
@@ -788,7 +788,7 @@ fn variation_deltas_are_charged_to_max_ops() {
         0,
     )
     .unwrap();
-    let cache = LayoutCache::new(&font);
+    let cache = LayoutCache::new(&font, None);
     let coords = [F2Dot14::from_f32(1.0)];
     let ot = OtData::new(
         &cache.ot,
