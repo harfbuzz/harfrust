@@ -1789,18 +1789,12 @@ impl Buffer {
         cluster_order: &mut Option<ClusterOrder>,
     ) {
         // Charge one buffer pass per feature, including binary-searched ranges.
-        if mask == 0 || self.max_ops < 0 {
+        if mask == 0 || !self.successful || !self.charge_ops(self.len) {
             return;
         }
 
         let not_mask = !mask;
         value &= mask;
-
-        self.max_ops -= self.len as i32;
-        if self.max_ops < 0 {
-            self.successful = false;
-            return;
-        }
 
         if cluster_start >= cluster_end {
             return;
@@ -3186,6 +3180,17 @@ mod tests {
         }
         assert_eq!(buffer.max_ops, spent);
         assert!(buffer.info_slice_mut().iter().all(|info| info.mask == 1));
+    }
+
+    #[test]
+    fn set_masks_skips_a_failed_buffer_with_budget_remaining() {
+        let mut buffer = Buffer::new();
+        buffer.push_str("abcd");
+        buffer.successful = false;
+        let budget = buffer.max_ops;
+        buffer.set_masks(1, 1, 1, 3, &mut None);
+        assert_eq!(buffer.max_ops, budget);
+        assert!(buffer.info_slice_mut().iter().all(|info| info.mask == 0));
     }
 
     #[test]
