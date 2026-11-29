@@ -14,6 +14,11 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 /// Repeated visits to aliased data consume work again. Allocations consume
 /// their requested capacity, even if the resulting cache is later discarded.
 /// Neither allowance is replenished between lookup builds or shaping calls.
+///
+/// A font is not always the only bound. The fonts that a WebAssembly shaper
+/// makes during a call are as many as the module likes, so their budgets are
+/// [`within`](Self::within) one for the call: work and allocations draw on
+/// both, and stop when either is spent.
 #[derive(Debug)]
 pub(crate) struct Budget {
     work: AtomicUsize,
@@ -75,6 +80,13 @@ impl Budget {
         Ok(())
     }
 
+    /// Lowers the work and bytes that are left to these, if they are more.
+    #[cfg(feature = "wasm")]
+    pub fn limit(&self, work: usize, bytes: usize) {
+        self.work.fetch_min(work, Ordering::Relaxed);
+        self.bytes.fetch_min(bytes, Ordering::Relaxed);
+    }
+
     fn take(counter: &AtomicUsize, amount: usize) -> Result<(), Exhausted> {
         if amount == 0 {
             return Ok(());
@@ -95,7 +107,7 @@ impl Budget {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "wasm"))]
     pub fn remaining(&self) -> (usize, usize) {
         (
             self.work.load(Ordering::Relaxed),

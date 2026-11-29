@@ -16,6 +16,7 @@ pub(crate) mod allocator;
 
 #[cfg(all(feature = "std", debug_assertions))]
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 #[cfg(all(feature = "std", debug_assertions))]
 use core::fmt::Write as _;
@@ -29,6 +30,7 @@ use read_fonts::types::{F2Dot14, GlyphId, Tag as RawTag};
 use read_fonts::{FontRef, TableProvider};
 use wasmi::{core::ValType, Caller, Engine, Extern, ExternType, Linker, Memory, Module, Store};
 
+use crate::budget::Budget;
 use crate::wasm::allocator::{free_field, host_alloc, store_alloc, Heap};
 use crate::{
     Buffer, Direction, Feature, GlyphInfo, GlyphPosition, Script, ShapeError, ShapeOptions, Shaper,
@@ -71,8 +73,9 @@ const FUEL_PER_ITEM: u64 = 3 << 21;
 
 /// Memory for a call, in bytes: this much, plus [`MEMORY_FONT_FACTOR`] times
 /// the size of the font, plus [`MEMORY_BUFFER_FACTOR`] times the size of the
-/// buffer's contents. The data of the faces and fonts a module creates, which
-/// the host holds, counts against the same allowance.
+/// buffer's contents. The data of the faces and fonts a module creates, and
+/// the layout caches made for them, which the host holds, count against the
+/// same allowance.
 const MEMORY_MIN: u64 = 32 << 20;
 const MEMORY_FONT_FACTOR: u64 = 2;
 const MEMORY_BUFFER_FACTOR: u64 = 128;
@@ -193,9 +196,15 @@ struct Host<'a, 'b, 'c> {
     heap: Heap,
     /// The memory the module may use, in bytes.
     max_memory: u64,
-    /// How much of it is in faces that the module created. Fonts share their
-    /// face's data, so they add nothing.
+    /// How much of it is in faces that the module created, and in the layout
+    /// caches made for them. Fonts share their face's data, so they add
+    /// nothing.
     object_bytes: u64,
+    /// The budget that the layout caches of those faces are within. Each
+    /// has a preprocessing allowance sized for a font, and the module decides
+    /// how many there are, so [`spend_on_caches`] holds them all to the fuel
+    /// and memory the module has left.
+    cache_budget: Arc<Budget>,
     limits: wasmi::StoreLimits,
 }
 
@@ -216,6 +225,8 @@ impl<'a, 'b, 'c> Host<'a, 'b, 'c> {
             heap: Heap::default(),
             max_memory,
             object_bytes: 0,
+            // Lowered to what the module has left before anything uses it.
+            cache_budget: Arc::new(Budget::new(usize::MAX, usize::MAX)),
             limits: wasmi::StoreLimitsBuilder::new()
                 .memory_size(usize::try_from(max_memory).unwrap_or(usize::MAX))
                 .table_elements(1 << 16)
@@ -621,6 +632,32 @@ fn spend<T>(caller: &mut Caller<'_, T>, cost: u64) -> bool {
 /// not so low that host work is the cheap way to spend time.
 fn charge<T>(caller: &mut Caller<'_, T>, cost: u64) -> bool {
     spend(caller, CALL_COST.saturating_add(cost))
+}
+
+/// Runs `f`, which may derive cached layout data for a face the module made,
+/// and takes what that used from the module: a unit of fuel for each unit of
+/// preprocessing work, and the bytes the cache keeps from its memory.
+///
+/// What is taken is known only afterwards, so the caches' budget is first
+/// lowered to what the module has left. A cache that needs more is cut short
+/// as one that outgrows its own font's allowance is: the lookups that did not
+/// fit are not applied.
+fn spend_on_caches<'a, 'b, 'c, R>(
+    caller: &mut Caller<'_, Host<'a, 'b, 'c>>,
+    f: impl FnOnce(&mut Host<'a, 'b, 'c>) -> R,
+) -> R {
+    let fuel = caller.get_fuel().unwrap_or(0);
+    let state = caller.data_mut();
+    let memory = state.max_memory.saturating_sub(state.object_bytes);
+    let work = usize::try_from(fuel).unwrap_or(usize::MAX);
+    let bytes = usize::try_from(memory).unwrap_or(usize::MAX);
+    state.cache_budget.limit(work, bytes);
+    let (work_before, bytes_before) = state.cache_budget.remaining();
+    let result = f(state);
+    let (work_left, bytes_left) = state.cache_budget.remaining();
+    state.object_bytes += (bytes_before - bytes_left) as u64;
+    spend(caller, (work_before - work_left) as u64);
+    result
 }
 
 /// What copying this many bytes costs.
@@ -1051,6 +1088,18 @@ fn with_face_ref<R>(
     Some(f(font_ref))
 }
 
+/// Makes the layout cache of a face the module has made, out of the module's
+/// fuel and memory.
+///
+/// Left to the first query or `shape_with`, it would be made with the font's
+/// own allowance and nothing more, which is right for a font an application
+/// loads and not for one of the many a module can make in a call.
+fn cache_guest_face(caller: &mut Caller<'_, Host<'_, '_, '_>>, font: &ModelFont) {
+    spend_on_caches(caller, |state| {
+        crate::shaper_font::layout_cache_within(font, Some(&state.cache_budget));
+    });
+}
+
 fn api_face_create<'a, 'b, 'c>(
     mut caller: Caller<'_, Host<'a, 'b, 'c>>,
     blob_ptr: i32,
@@ -1081,9 +1130,10 @@ fn api_face_create<'a, 'b, 'c>(
     let Some(font) = ModelFont::new(data, index) else {
         return 0;
     };
+    caller.data_mut().object_bytes += u64::from(length);
+    cache_guest_face(&mut caller, &font);
     let state = caller.data_mut();
     state.faces.push(Some(WasmFace { font }));
-    state.object_bytes += u64::from(length);
     i32::try_from(state.faces.len() + 1).unwrap_or(0)
 }
 
@@ -1381,11 +1431,35 @@ fn api_font_glyph_to_string<'a, 'b, 'c>(
     if size <= 0 || !charge(&mut caller, 256) {
         return;
     }
-    let name = with_shaper_font(caller.data(), font_token as u32, |font| {
-        font.glyph_name(GlyphId::new(glyph as u32))
-    });
-    let Some(name) = name else {
+    let token = font_token as u32;
+    let guest_face = guest_slot(token)
+        .and_then(|i| caller.data().fonts.get(i)?.as_ref())
+        .is_some_and(|entry| entry.face != ROOT_FACE_TOKEN);
+    let Some(bytes) = with_shaper_font(caller.data(), token, |font| {
+        if guest_face {
+            font.glyph_names_to_cache()
+        } else {
+            0
+        }
+    }) else {
         return;
+    };
+    let name = if bytes
+        <= caller
+            .data()
+            .max_memory
+            .saturating_sub(caller.data().object_bytes)
+    {
+        if !spend(&mut caller, bytes_cost(bytes)) {
+            return;
+        }
+        caller.data_mut().object_bytes += bytes;
+        with_shaper_font(caller.data(), token, |font| {
+            font.glyph_name(GlyphId::new(glyph as u32))
+        })
+        .flatten()
+    } else {
+        None
     };
     // A glyph with no name is `gidN`, as `hb_font_glyph_to_string` writes it.
     // The host always leaves a string, so a module that reads the array back
@@ -1856,11 +1930,21 @@ fn api_shape_with<'a, 'b, 'c>(
         return 0;
     }
 
-    let state = caller.data_mut();
+    spend_on_caches(&mut caller, |state| {
+        shape_with(state, font_token, shaper, &features)
+    })
+}
+
+fn shape_with(
+    state: &mut Host<'_, '_, '_>,
+    font_token: i32,
+    shaper: Shaper,
+    features: &[Feature],
+) -> i32 {
     let root = state.font;
     let buffer = &mut *state.buffer;
     let options = ShapeOptions::new()
-        .features(&features)
+        .features(features)
         .point_size(state.point_size)
         .shapers(core::slice::from_ref(&shaper));
     if buffer.direction == Direction::Invalid {

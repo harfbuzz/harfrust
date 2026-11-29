@@ -211,6 +211,16 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
         cached.cloned().or_else(|| self.font.glyph_name(glyph))
     }
 
+    #[cfg(feature = "wasm")]
+    pub(crate) fn glyph_names_to_cache(&self) -> u64 {
+        if self.glyph_names.is_some_and(|cache| cache.get().is_none()) {
+            let count = (self.font.num_glyphs() as usize).min(MAX_CACHED_GLYPH_NAMES);
+            (count * size_of::<GlyphName>()) as u64
+        } else {
+            0
+        }
+    }
+
     /// Maps a character through the configured callbacks.
     pub fn nominal_glyph(&self, codepoint: u32) -> Option<GlyphId> {
         self.funcs.map_or_else(
@@ -744,12 +754,22 @@ pub(crate) struct LayoutCache {
 
 impl LayoutCache {
     pub(crate) fn new(font: &Font, transient_layout: bool) -> Self {
+        Self::build(font, None, transient_layout)
+    }
+
+    /// The preprocessing allowances are part of `outer`, if there is one.
+    /// See [`Budget::within`].
+    fn build(font: &Font, outer: Option<Arc<Budget>>, transient_layout: bool) -> Self {
         let tables = font.tables();
         // Plan keys need the script and language tables for the lifetime of
         // the face. Keep those views and leave lookup and mark-set storage
         // to the call-scoped cache for densely packed collections.
         let host = crate::font::_font_interop::_table_cache_host(font);
-        let outer = transient_layout.then(|| Arc::new(Budget::new(0, 0)));
+        let outer = if transient_layout {
+            Some(Arc::new(Budget::new(0, 0)))
+        } else {
+            outer
+        };
         let ot = OtCache::new(host.clone(), outer.clone());
         let aat = AatCache::new(host, &ot, outer);
         let apply_trak = tables.trak_data().is_some() && tables.stat_data().is_some();
@@ -770,7 +790,7 @@ impl LayoutCache {
 /// A collection may share all of its table bytes across faces. Decide from
 /// the file alone whether every face can keep its usual preprocessing budget.
 /// Bypass retention only, so shape output is independent of the other faces
-/// a caller holds.
+/// a caller holds. Separately bounded guest caches use the guest allowance.
 fn transient_collection_layout(font: &Font) -> bool {
     let read_fonts::model::Source::Blob(blob) = font.source() else {
         return false;
@@ -808,8 +828,20 @@ fn transient_collection_layout(font: &Font) -> bool {
 /// Returns cached layout data, or `None` if the read-fonts interop slot
 /// contains an unexpected type.
 pub(crate) fn layout_cache(font: &Font) -> Option<&LayoutCache> {
+    layout_cache_within(font, None)
+}
+
+/// Returns cached layout data as [`layout_cache`] does. If this is what
+/// makes it, its preprocessing allowances are part of `outer`: the eager
+/// work done here, and what its lookups and accelerators take when they are
+/// first used.
+pub(crate) fn layout_cache_within<'a>(
+    font: &'a Font,
+    outer: Option<&Arc<Budget>>,
+) -> Option<&'a LayoutCache> {
     let data = crate::font::_font_interop::_get_or_init_shaping_data(font, || {
-        Box::new(LayoutCache::new(font, transient_collection_layout(font)))
+        let transient = outer.is_none() && transient_collection_layout(font);
+        Box::new(LayoutCache::build(font, outer.cloned(), transient))
     });
     let cache = data.downcast_ref::<LayoutCache>()?;
     Some(cache)
