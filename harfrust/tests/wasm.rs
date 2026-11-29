@@ -707,6 +707,31 @@ fn wasm_shaper_runs_a_module_with_unused_imports() {
 }
 
 #[test]
+fn wasm_shaper_gives_positions_to_a_buffer_the_module_left_alone() {
+    // The module reports success without a call that would have given the
+    // buffer positions. A shaped buffer has one for every glyph all the same.
+    let wasm = wat::parse_str(
+        r#"
+(module
+  (memory (export "memory") 1)
+  (func (export "shape") (param i32 i32 i32 i32 i32) (result i32)
+    (i32.const 1)))
+"#,
+    )
+    .unwrap();
+    let buffer = shape_text(add_table(ROBOTO, *b"Wasm", &wasm), "abc", &[]);
+    assert_eq!(glyph_ids(&buffer), vec![97, 98, 99]);
+    assert!(buffer.has_positions());
+    assert_eq!(buffer.glyph_positions().len(), buffer.glyph_infos().len());
+    for position in buffer.glyph_positions() {
+        assert_eq!(position.x_advance, 0);
+        assert_eq!(position.y_advance, 0);
+        assert_eq!(position.x_offset, 0);
+        assert_eq!(position.y_offset, 0);
+    }
+}
+
+#[test]
 fn wasm_shaper_treats_a_zero_result_as_failure() {
     // Case 'l' of the module returns false from `shape`, without trapping.
     assert!(matches!(

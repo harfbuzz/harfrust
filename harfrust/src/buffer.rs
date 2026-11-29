@@ -554,6 +554,8 @@ pub struct Buffer {
     pub(crate) allocated_var_bits: u8,
     pub(crate) serial: u8,
     pub(crate) scratch_flags: ScratchFlags,
+    /// Nested shaping uses the outer call's limits.
+    pub(crate) limits_pinned: bool,
     /// Maximum allowed len.
     pub(crate) max_len: usize,
     /// Maximum allowed operations.
@@ -578,6 +580,7 @@ impl Buffer {
             not_found: None,
             scratch_flags: HB_BUFFER_SCRATCH_FLAG_DEFAULT,
             not_found_variation_selector: None,
+            limits_pinned: false,
             max_len: Self::MAX_LEN_DEFAULT,
             max_ops: Self::MAX_OPS_DEFAULT,
             content_type: None,
@@ -636,6 +639,7 @@ impl Buffer {
         // putting it back here leaves a buffer usable after such a panic.
         self.max_len = Self::MAX_LEN_DEFAULT;
         self.max_ops = Self::MAX_OPS_DEFAULT;
+        self.limits_pinned = false;
         self.allocated_var_bits = 0;
         // `send_message` empties this after the callback returns. A callback that
         // panics does not return.
@@ -2532,6 +2536,13 @@ impl Buffer {
         self.serial = 0;
         self.scratch_flags = HB_BUFFER_SCRATCH_FLAG_DEFAULT;
 
+        // A shaper that runs inside another one shapes whatever that one has
+        // left in the buffer. The limits stay those of the text the caller
+        // passed, and it draws on what is left of the operations.
+        if self.limits_pinned {
+            return;
+        }
+
         if let Some(len) = self.len.checked_mul(Buffer::MAX_LEN_FACTOR) {
             self.max_len = len.max(Buffer::MAX_LEN_MIN);
         }
@@ -2543,8 +2554,10 @@ impl Buffer {
 
     // Called around shape()
     pub(crate) fn leave(&mut self) {
-        self.max_len = Buffer::MAX_LEN_DEFAULT;
-        self.max_ops = Buffer::MAX_OPS_DEFAULT;
+        if !self.limits_pinned {
+            self.max_len = Buffer::MAX_LEN_DEFAULT;
+            self.max_ops = Buffer::MAX_OPS_DEFAULT;
+        }
         self.serial = 0;
     }
 
@@ -3186,10 +3199,38 @@ mod tests {
         assert_ne!(buffer.allocated_var_bits, 0);
         assert!(buffer.max_len < Buffer::MAX_LEN_DEFAULT);
         assert!(buffer.max_ops < Buffer::MAX_OPS_DEFAULT);
+        // And it was a shaper that pins the limits for the ones it calls.
+        buffer.limits_pinned = true;
         buffer.clear();
         assert_eq!(buffer.max_len, Buffer::MAX_LEN_DEFAULT);
         assert_eq!(buffer.max_ops, Buffer::MAX_OPS_DEFAULT);
+        assert!(!buffer.limits_pinned);
         assert_eq!(buffer.allocated_var_bits, 0);
+    }
+
+    #[test]
+    fn pinned_limits_outlast_a_nested_enter_and_leave() {
+        let mut buffer = Buffer::new();
+        assert!(buffer.set_length(1));
+        buffer.enter();
+        buffer.limits_pinned = true;
+        let (max_len, max_ops) = (buffer.max_len, buffer.max_ops);
+        assert_eq!(max_len, Buffer::MAX_LEN_MIN);
+        assert_eq!(max_ops, Buffer::MAX_OPS_MIN);
+
+        // The outer shaper grows the buffer and hands it to another one,
+        // which works within the same limits and spends from the same budget.
+        assert!(buffer.set_length(1000));
+        buffer.enter();
+        assert_eq!((buffer.max_len, buffer.max_ops), (max_len, max_ops));
+        assert!(buffer.charge_ops(7));
+        buffer.leave();
+        assert_eq!((buffer.max_len, buffer.max_ops), (max_len, max_ops - 7));
+
+        buffer.limits_pinned = false;
+        buffer.leave();
+        assert_eq!(buffer.max_len, Buffer::MAX_LEN_DEFAULT);
+        assert_eq!(buffer.max_ops, Buffer::MAX_OPS_DEFAULT);
     }
 
     #[test]

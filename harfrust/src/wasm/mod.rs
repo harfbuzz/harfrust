@@ -153,7 +153,11 @@ pub(crate) fn shape<'a, 'b, 'c>(
         WasmModuleSlot::Unavailable => None,
         WasmModuleSlot::Compiled { engine, module } => {
             buffer.enter();
+            // `shape_with` shapes what the module has put in the buffer by
+            // then. The limits stay those of the text this call was given.
+            buffer.limits_pinned = true;
             let result = run(engine, module, font, buffer, options);
+            buffer.limits_pinned = false;
             buffer.leave();
             match result {
                 Ok(Some(())) => Some(Ok(())),
@@ -356,6 +360,12 @@ fn run<'a, 'b, 'c>(
     }
 
     let buffer = &mut *store.data_mut().buffer;
+    // A module need not have touched the buffer through a call that gives
+    // it positions. HarfBuzz zeroes them when they are first asked for;
+    // `Buffer::glyph_positions` cannot, so a shaped buffer always has them.
+    if !buffer.have_positions {
+        buffer.clear_positions();
+    }
     buffer.content_type = Some(crate::ContentType::Glyphs);
     for info in buffer.info.iter_mut().take(buffer.len) {
         info.mask &= !crate::GlyphFlags::DEFINED_BITS;
@@ -1878,9 +1888,6 @@ fn api_shape_with<'a, 'b, 'c>(
         let shaper_font = ShaperFont::new(&entry.font);
         crate::shape::shape(&shaper_font, buffer, options)
     };
-    // Shaping under `shape_with` leaves with the default limits, so put the
-    // guest call's bounds back before the module runs again.
-    buffer.enter();
     i32::from(result.is_ok())
 }
 
