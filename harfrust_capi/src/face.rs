@@ -15,6 +15,7 @@ use read_fonts::{
 use crate::blob::hr_blob_t;
 use crate::common::{hr_bool_t, hr_tag_t, tag_from_rust, tag_to_rust, Page};
 use crate::object::{self, hr_destroy_func_t, hr_user_data_key_t, Empty, Object, ObjectHeader};
+use crate::ot_layout::CollectWork;
 use crate::plan::PlanCache;
 use crate::set::hr_set_t;
 
@@ -243,6 +244,9 @@ pub struct hr_face_t {
     /// Shape plans built over this face, reused across `hr_shape` calls the way
     /// HarfBuzz's cached shape plans are.
     pub(crate) plans: PlanCache,
+    /// What `hr_ot_layout_lookup_collect_glyphs` has counted of the `GSUB`
+    /// lookups and of the `GPOS` lookups, which bounds its work on each table.
+    pub(crate) collect_work: [CollectWork; 2],
     /// Whether the `feat` table's setting arrays are in proportion to its size.
     pub(crate) feat_sane: OnceLock<bool>,
     /// The SFNT assembled for Skrifa and its outlines, built on first use by
@@ -370,6 +374,7 @@ impl Object for hr_face_t {
                     source: FaceSource::Empty,
                     table_tags: None,
                     plans: PlanCache::default(),
+                    collect_work: Default::default(),
                     feat_sane: OnceLock::new(),
                     #[cfg(feature = "draw")]
                     render_data: OnceLock::new(),
@@ -460,6 +465,7 @@ pub unsafe extern "C" fn hr_face_create_or_fail(
         },
         table_tags: None,
         plans: PlanCache::default(),
+        collect_work: Default::default(),
         feat_sane: OnceLock::new(),
         #[cfg(feature = "draw")]
         render_data: OnceLock::new(),
@@ -522,6 +528,7 @@ pub unsafe extern "C" fn hr_face_create_for_tables(
         source: FaceSource::Function(Arc::clone(&state)),
         table_tags: None,
         plans: PlanCache::default(),
+        collect_work: Default::default(),
         feat_sane: OnceLock::new(),
         #[cfg(feature = "draw")]
         render_data: OnceLock::new(),
