@@ -119,7 +119,9 @@ and that instance gets:
   or copying memory touches. Host functions charge the same account for the
   work they do for the module: 64 for the call, and more where the work grows
   with a size, such as one for every eight bytes copied, 4096 for a glyph
-  drawn plus 64 for each of its points, and 4096 for each item and 256 for each feature passed to `shape_with`. Table
+  drawn plus 64 for each of its points. Type 1 and Type 2 charstrings consume
+  eight units per interpreted step across metrics, outlines and nested shaping.
+  `shape_with` charges 4096 for each item and 256 for each feature. Table
   lookup also charges for directory records.
 - **Memory.** 32 MiB, plus twice the size of the font, plus 128 times the
   size of the buffer's contents. The data of the faces that the module
@@ -128,8 +130,8 @@ and that instance gets:
   limit of 256 faces and fonts.
 - **Buffer length.** The per-text limits that HarfBuzz installs around every
   shaper: 512 items for each item the module was given, and never fewer than
-  65536. `buffer_set_contents` refuses a longer buffer. Nested OpenType shaping shares the original length limit and remaining
-  operation budget.
+  65536. `buffer_set_contents` refuses a longer buffer. Nested OpenType shaping shares
+  the original length limit and remaining operation budget.
 
 A module that runs out of fuel traps, and `shape` returns
 `ShapeError::WasmShapingFailed`. A request for more memory than the allowance

@@ -89,6 +89,14 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
         }
     }
 
+    #[cfg(feature = "wasm")]
+    pub(crate) fn with_model<'m>(&self, model: &'m Font) -> ShaperFont<'m, 'f> {
+        let mut font = ShaperFont::new(model);
+        font.scale = self.scale;
+        font.funcs = self.funcs;
+        font
+    }
+
     /// Returns the currently active normalized coordinates.
     pub fn normalized_coords(&self) -> &[crate::font::NormalizedCoord] {
         self.font.normalized_coords()

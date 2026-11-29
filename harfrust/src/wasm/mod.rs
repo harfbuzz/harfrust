@@ -28,6 +28,7 @@ use core_maths::CoreFloat as _;
 use read_fonts::limits::MAX_RECURSION_DEPTH;
 use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
 use read_fonts::model::{Font as ModelFont, Kind, Source};
+use read_fonts::ps::charstring::CharstringBudget;
 use read_fonts::tables::layout::Condition;
 use read_fonts::types::{F2Dot14, GlyphId, Tag as RawTag};
 use read_fonts::{FontRef, ReadError, TableProvider};
@@ -270,9 +271,10 @@ struct Host<'a, 'b, 'c> {
     object_bytes: u64,
     /// The budget that the layout caches of those faces are within. Each
     /// has a preprocessing allowance sized for a font, and the module decides
-    /// how many there are, so [`spend_on_caches`] holds them all to the fuel
+    /// how many there are, so [`with_work_budget`] holds them all to the fuel
     /// and memory the module has left.
     cache_budget: Arc<Budget>,
+    charstrings: Arc<CharstringBudget>,
     limits: wasmi::StoreLimits,
 }
 
@@ -282,6 +284,7 @@ impl<'a, 'b, 'c> Host<'a, 'b, 'c> {
         buffer: &'a mut Buffer,
         point_size: Option<f32>,
         max_memory: u64,
+        charstrings: Arc<CharstringBudget>,
     ) -> Self {
         Self {
             font,
@@ -294,6 +297,7 @@ impl<'a, 'b, 'c> Host<'a, 'b, 'c> {
             max_memory,
             object_bytes: 0,
             // Lowered to what the module has left before anything uses it.
+            charstrings,
             cache_budget: Arc::new(Budget::new(usize::MAX, usize::MAX)),
             limits: wasmi::StoreLimitsBuilder::new()
                 .memory_size(usize::try_from(max_memory).unwrap_or(usize::MAX))
@@ -340,14 +344,17 @@ fn run<'a, 'b, 'c>(
         );
     let fuel = FUEL_MIN.saturating_add(FUEL_PER_ITEM.saturating_mul(items));
 
-    let host = Host::new(font, buffer, options.point_size, max_memory);
+    let charstrings = Arc::new(CharstringBudget::new(usize::MAX));
+    let model = ModelFont::clone(font).with_charstring_budget(charstrings.clone());
+    let root = font.with_model(&model);
+    let host = Host::new(&root, buffer, options.point_size, max_memory, charstrings);
     let mut store = Store::new(engine, host);
     store.limiter(|host| &mut host.limits);
     // The start function, if there is one, runs on this fuel too.
     if store.set_fuel(fuel).is_err() {
         return Ok(None);
     }
-    let mut linker: Linker<Host<'a, 'b, 'c>> = Linker::new(engine);
+    let mut linker = Linker::new(engine);
     if define_links(&mut linker, module).is_err() {
         return Ok(None);
     }
@@ -727,7 +734,7 @@ const TABLE_RECORD_COST: u64 = 8;
 /// lowered to what the module has left. A cache that needs more is cut short
 /// as one that outgrows its own font's allowance is: the lookups that did not
 /// fit are not applied.
-fn spend_on_caches<'a, 'b, 'c, R>(
+fn with_work_budget<'a, 'b, 'c, R>(
     caller: &mut Caller<'_, Host<'a, 'b, 'c>>,
     f: impl FnOnce(&mut Host<'a, 'b, 'c>) -> R,
 ) -> R {
@@ -737,10 +744,22 @@ fn spend_on_caches<'a, 'b, 'c, R>(
     let work = usize::try_from(fuel).unwrap_or(usize::MAX);
     let bytes = usize::try_from(memory).unwrap_or(usize::MAX);
     state.cache_budget.limit(work, bytes);
+    // A charstring step decodes a number or executes an operator. Layered
+    // glyphs and nested shaping use the same counter for every component.
+    const FUEL_PER_CHARSTRING_STEP: u64 = 8;
+    let steps = usize::try_from(fuel / FUEL_PER_CHARSTRING_STEP).unwrap_or(usize::MAX);
+    state.charstrings.limit_to(steps);
+    let before = state.charstrings.remaining();
+    let (work_before, bytes_before) = state.cache_budget.remaining();
     let result = f(state);
+    let charstring_fuel =
+        (before - state.charstrings.remaining()) as u64 * FUEL_PER_CHARSTRING_STEP;
     let (work_left, bytes_left) = state.cache_budget.remaining();
-    state.object_bytes += bytes.saturating_sub(bytes_left) as u64;
-    spend(caller, work.saturating_sub(work_left) as u64);
+    state.object_bytes += (bytes_before - bytes_left) as u64;
+    spend(
+        caller,
+        charstring_fuel.saturating_add((work_before - work_left) as u64),
+    );
     result
 }
 
@@ -1294,7 +1313,7 @@ fn with_face_ref<R>(
 /// own allowance and nothing more, which is right for a font an application
 /// loads and not for one of the many a module can make in a call.
 fn cache_guest_face(caller: &mut Caller<'_, Host<'_, '_, '_>>, font: &ModelFont) {
-    spend_on_caches(caller, |state| {
+    with_work_budget(caller, |state| {
         crate::shaper_font::layout_cache_within(font, Some(&state.cache_budget));
     });
 }
@@ -1329,6 +1348,7 @@ fn api_face_create<'a, 'b, 'c>(
     let Some(font) = ModelFont::new(data, index) else {
         return 0;
     };
+    let font = font.with_charstring_budget(caller.data().charstrings.clone());
     // Nothing has selected feature variations for this face yet.
     if !charge_feature_variations(&mut caller, &font) {
         return 0;
@@ -1582,8 +1602,10 @@ fn api_font_get_glyph_h_advance<'a, 'b, 'c>(
     if !charge(&mut caller, 1024) {
         return 0;
     }
-    with_shaper_font(caller.data(), font_token as u32, |font| {
-        font.glyph_h_advance(GlyphId::new(glyph as u32))
+    with_work_budget(&mut caller, |state| {
+        with_shaper_font(state, font_token as u32, |font| {
+            font.glyph_h_advance(GlyphId::new(glyph as u32))
+        })
     })
     .unwrap_or(0)
 }
@@ -1596,8 +1618,10 @@ fn api_font_get_glyph_v_advance<'a, 'b, 'c>(
     if !charge(&mut caller, 1024) {
         return 0;
     }
-    with_shaper_font(caller.data(), font_token as u32, |font| {
-        font.glyph_v_advance(GlyphId::new(glyph as u32))
+    with_work_budget(&mut caller, |state| {
+        with_shaper_font(state, font_token as u32, |font| {
+            font.glyph_v_advance(GlyphId::new(glyph as u32))
+        })
     })
     .unwrap_or(0)
 }
@@ -1615,8 +1639,10 @@ fn api_font_get_glyph_extents<'a, 'b, 'c>(
     if !charge(&mut caller, 4096) {
         return 0;
     }
-    let extents = with_shaper_font(caller.data(), font_token as u32, |font| {
-        font.glyph_extents(GlyphId::new(glyph as u32))
+    let extents = with_work_budget(&mut caller, |state| {
+        with_shaper_font(state, font_token as u32, |font| {
+            font.glyph_extents(GlyphId::new(glyph as u32))
+        })
     });
     let Some(Some(extents)) = extents else {
         return 0;
@@ -1920,17 +1946,19 @@ fn api_font_copy_glyph_outline<'a, 'b, 'c>(
         return 0;
     }
 
-    let recorded = with_shaper_font(caller.data(), font_token as u32, |font| {
-        let scale = font.scale();
-        let mut pen = RecordingPen {
-            scale: &scale,
-            points: Vec::new(),
-            contours: Vec::new(),
-        };
-        if let Some(glyph) = font.outline_glyphs().get(GlyphId::new(glyph as u32)) {
-            let _ = glyph.draw(&DrawOptions::default(), DrawMemory::Scratch, &mut pen);
-        }
-        (pen.points, pen.contours)
+    let recorded = with_work_budget(&mut caller, |state| {
+        with_shaper_font(state, font_token as u32, |font| {
+            let scale = font.scale();
+            let mut pen = RecordingPen {
+                scale: &scale,
+                points: Vec::new(),
+                contours: Vec::new(),
+            };
+            if let Some(glyph) = font.outline_glyphs().get(GlyphId::new(glyph as u32)) {
+                let _ = glyph.draw(&DrawOptions::default(), DrawMemory::Scratch, &mut pen);
+            }
+            (pen.points, pen.contours)
+        })
     });
     let Some((points, contours)) = recorded else {
         return 0;
@@ -2159,7 +2187,7 @@ fn api_shape_with<'a, 'b, 'c>(
         return 0;
     };
 
-    spend_on_caches(&mut caller, |state| {
+    with_work_budget(&mut caller, |state| {
         let root = state.font;
         let buffer = &mut *state.buffer;
         let options = ShapeOptions::new()
