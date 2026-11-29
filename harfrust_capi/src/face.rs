@@ -901,10 +901,32 @@ pub unsafe extern "C" fn hr_face_collect_unicodes(face: *mut hr_face_t, out: *mu
                 next = last + 1;
             }
         }
+    } else if let CmapSubtable::Format12(table) = subtable {
+        // A format 12 group maps a range to consecutive glyphs, and costs no
+        // more to make a million characters wide than a format 13 one does.
+        // Insert each group as a range too, cut down to what iterating the
+        // subtable up to U+10FFFF would yield for it.
+        let glyph_count = u64::from(font.num_glyphs());
+        let mut next = 0;
+        for group in table.groups() {
+            let start = u64::from(group.start_char_code());
+            let glyph = u64::from(group.start_glyph_id());
+            // Exclusive: the group stops at its last glyph and at U+10FFFF.
+            let end = (start + glyph_count.saturating_sub(glyph))
+                .min(u64::from(group.end_char_code()) + 1)
+                .min(0x0011_0000);
+            // Only the first character of a group can map to glyph zero. A
+            // group that overlaps or precedes an earlier one adds only what
+            // lies past the furthest end so far.
+            let first = (start + u64::from(glyph == 0)).max(next);
+            if first < end {
+                out.values.insert_range(first as u32..=(end - 1) as u32);
+            }
+            next = next.max(end);
+        }
     } else {
         let limits = CmapIterLimits {
-            // The iterator's character limit is exclusive.
-            max_char: 0x0011_0000,
+            max_char: 0x0010_FFFF,
             glyph_count: font.num_glyphs(),
         };
         let is_format4 = matches!(subtable, CmapSubtable::Format4(_));
