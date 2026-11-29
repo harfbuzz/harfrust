@@ -204,7 +204,9 @@ pub fn compile_flags(aat: &AatData, builder: &AatMapBuilder, map: &mut AatMap) -
 
     if let Some(morx) = aat.morx.as_ref() {
         let chains = morx.chains();
-        map_chain_flags.resize(chains.iter().count(), vec![]);
+        // The array runs to the end of the table, so stop at the declared count.
+        let n_chains = morx.n_chains() as usize;
+        map_chain_flags.resize(chains.iter().take(n_chains).count(), vec![]);
         for (chain, chain_flags) in chains.iter().zip(map_chain_flags.iter_mut()) {
             // Charge every chain the iterator yields, even one too malformed to
             // parse, so a run of unparseable chains cannot make map compilation
@@ -222,8 +224,10 @@ pub fn compile_flags(aat: &AatData, builder: &AatMapBuilder, map: &mut AatMap) -
             }
         }
     } else {
-        let chains = aat.mort.as_ref()?.chains();
-        map_chain_flags.resize(chains.iter().count(), vec![]);
+        let mort = aat.mort.as_ref()?;
+        let chains = mort.chains();
+        let n_chains = mort.n_chains() as usize;
+        map_chain_flags.resize(chains.iter().take(n_chains).count(), vec![]);
         for (chain, chain_flags) in chains.iter().zip(map_chain_flags.iter_mut()) {
             // Charge every chain the iterator yields, even one too malformed to
             // parse, so a run of unparseable chains cannot make map compilation
@@ -2391,5 +2395,20 @@ mod tests {
         assert!(map.budget < 0);
         // None of them store any range, so the map stays empty.
         assert!(map.chain_flags.iter().all(|chain| chain.is_empty()));
+    }
+
+    #[test]
+    fn flags_stop_at_the_declared_chain_count() {
+        // One chain is declared. The data holds three, each with no feature
+        // entries and no subtables.
+        let mut morx_bytes = vec![0u8, 2, 0, 0, 0, 0, 0, 1]; // version 2, reserved, nChains
+        for _ in 0..3 {
+            // defaultFlags 0, chainLength 16, 0 feature entries, 0 subtables.
+            morx_bytes.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0]);
+        }
+
+        let map = compile_liga_ranges(&morx_bytes, 1, 2);
+
+        assert_eq!(map.chain_flags.len(), 1);
     }
 }
