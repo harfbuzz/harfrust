@@ -44,7 +44,7 @@ impl Language {
         let specific = specific?.as_bytes();
         let mut len = 0;
         // Match hb_language_from_string(raw, length) without allocating.
-        for &byte in raw.iter().take(63) {
+        for &byte in raw.iter().take(255) {
             let byte = canonical_byte(byte);
             if !byte.is_ascii_alphanumeric() && byte != b'-' {
                 break;
