@@ -119,8 +119,9 @@ and that instance gets:
   or copying memory touches. Host functions charge the same account for the
   work they do for the module: 64 for the call, and more where the work grows
   with a size, such as one for every eight bytes copied, 4096 for a glyph
-  drawn plus 64 for each of its points, and 4096 for each item `shape_with`
-  shapes.
+  drawn plus 64 for each of its points. `shape_with` charges 4096 for each
+  item and 256 for each feature. Table lookup also charges for directory
+  records.
 - **Memory.** 32 MiB, plus twice the size of the font, plus 128 times the
   size of the buffer's contents. The data of the faces that the module
   creates, which the host holds, counts against the same allowance, and a
