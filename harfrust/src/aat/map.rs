@@ -183,18 +183,12 @@ impl AatMapBuilder {
 
         crate::algs::sort_unstable_by(&mut feature_events, Ord::cmp);
 
-        // Add a strategic final event. Give it a strictly-highest seq so its
-        // (deactivating) event can never match a real feature's seq, which run
-        // 0..self.features.len(); FeatureInfo::default() would use seq 0 and
-        // collide with the first feature.
+        // Flush the last range even if no feature ends there.
         feature_events.push(FeatureEvent {
             index: u32::MAX as usize,
             start: false,
             seq: feature_events.len(),
-            feature: FeatureInfo {
-                seq: self.features.len() + 1,
-                ..FeatureInfo::default()
-            },
+            feature: FeatureInfo::default(),
         });
 
         // Scan events and save features for each range.
@@ -239,17 +233,13 @@ impl AatMapBuilder {
                 }
 
                 last_index = event.index;
+                // Drop all features ending here in one pass, before adding
+                // any that start at the same cluster.
+                active_features.retain(|f| self.features[f.seq].end as usize != last_index);
             }
 
             if event.start {
                 active_features.push(event.feature);
-            } else {
-                if let Some(index) = active_features
-                    .iter()
-                    .position(|f| f.seq == event.feature.seq)
-                {
-                    active_features.remove(index);
-                }
             }
         }
 
