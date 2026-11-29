@@ -774,7 +774,7 @@ mod tests {
     fn overlapping_pair_sets_exhaust_the_shared_budget() {
         let data = include_bytes!("../../../../fuzz/corpus/fuzz_shape/clusterfuzz-5665051575648256-overlapping-pair-sets.otf");
         let tables = Arc::new(Tables::new(data.to_vec(), 0).unwrap());
-        let cache = OtCache::new(Some(tables));
+        let cache = OtCache::new(Some(tables), None);
         // Many lookup indices point at the same expensive lookup.
         for index in [53, 87, 118] {
             assert!(cache.gpos.get(index).is_none());
@@ -857,7 +857,7 @@ mod tests {
                 .flatten()
                 .map(<[u8]>::len)
                 .sum::<usize>();
-            let cache = OtCache::new(Some(tables));
+            let cache = OtCache::new(Some(tables), None);
             for lookups in [&cache.gsub, &cache.gpos] {
                 for index in 0..lookups.lookups.len() {
                     assert!(
