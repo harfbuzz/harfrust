@@ -2,10 +2,12 @@
 
 use core::cell::Cell;
 use core::ffi::c_uint;
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 use harfrust::Tag;
-use read_fonts::tables::base::{BaseAxis, BaseInstance};
+use read_fonts::tables::base::{Base, BaseAxis, BaseCoord, BaseInstance, BaseValue};
 use read_fonts::tables::gpos::{
     CursivePos, MarkBasePos, MarkLigPos, MarkMarkPos, PairPos, PositionSubtables,
 };
@@ -14,10 +16,10 @@ use read_fonts::tables::gsub::{
     SubstitutionLookupList, SubstitutionSubtables,
 };
 use read_fonts::tables::layout::{
-    ChainedSequenceContext, ClassDef, CoverageTable, FeatureList, ScriptList, SequenceContext,
-    SequenceLookupRecord,
+    ChainedSequenceContext, ClassDef, CoverageTable, DeviceOrVariationIndex, FeatureList,
+    ScriptList, SequenceContext, SequenceLookupRecord,
 };
-use read_fonts::types::F48Dot16;
+use read_fonts::types::{F2Dot14, F48Dot16, Fixed};
 use read_fonts::{ReadError, TableProvider};
 
 use crate::common::hr_glyph_extents_t;
@@ -329,15 +331,15 @@ impl SetTarget {
     }
 }
 
-/// The steps one glyph collection call may take on a table.
+/// The steps glyph collection may take on a table.
 ///
 /// Offsets may alias, so nested arrays of them can name far more data than the
 /// table holds, and a lookup list may name one such lookup many times.
 /// HarfBuzz's sanitizer bounds such aliasing once, when it loads the table,
 /// with a work allowance proportional to the table's size; HarfRust reads the
-/// table lazily, so every loop charges its steps here instead, and each call
-/// gets an allowance proportional to the table's size. Running out takes the
-/// every-glyph fallback.
+/// table lazily, so every loop charges its steps here instead, and the
+/// lookups of a table share an allowance proportional to its size (see
+/// [`CollectWork`]). Running out takes the every-glyph fallback.
 struct Budget<'a> {
     limit: usize,
     spent: &'a Cell<usize>,
@@ -363,6 +365,69 @@ impl<'a> Budget<'a> {
         }
         self.spent.set(spent + 1);
         Ok(())
+    }
+}
+
+/// The steps that collecting the lookups of one table of a face takes, as far
+/// as they have been counted.
+///
+/// A lookup list may name one costly lookup thousands of times, two bytes
+/// each, so an allowance for every call would let a caller that collects
+/// every lookup spend it once per entry. HarfBuzz's sanitizer charges all of
+/// a table's lookups to one allowance, in order, when it loads the table.
+/// Here a lookup is collected on what the lookups before it in the list leave
+/// of the table's allowance, whether or not they were asked for first, so the
+/// answer for a lookup depends on the font and not on the calls made before.
+#[derive(Default)]
+pub(crate) struct CollectWork {
+    /// For each lookup, the steps it and the lookups before it take together,
+    /// or `UNCOUNTED`. Every thread counts the same steps for a lookup, so
+    /// it does not matter which of them stores the count.
+    ends: OnceLock<Box<[AtomicUsize]>>,
+}
+
+impl CollectWork {
+    const UNCOUNTED: usize = usize::MAX;
+
+    /// Collects lookup `index` of the `lookups` of a table of `bytes` bytes
+    /// into `sets`. `collect` is given a lookup index, the sets to collect
+    /// into, which are none for a lookup that is only counted, and the budget
+    /// to charge.
+    fn collect_lookup(
+        &self,
+        bytes: usize,
+        lookups: usize,
+        index: usize,
+        sets: [SetTarget; 4],
+        collect: impl Fn(usize, [SetTarget; 4], &Budget) -> Result<bool, ReadError>,
+    ) -> Result<bool, ReadError> {
+        let ends = self.ends.get_or_init(|| {
+            (0..lookups)
+                .map(|_| AtomicUsize::new(Self::UNCOUNTED))
+                .collect()
+        });
+        // Find the lookups before this one that no call has reached yet, and
+        // the steps taken by those before them.
+        let mut uncounted = index;
+        let mut start = 0;
+        while uncounted > 0 {
+            let end = ends[uncounted - 1].load(Ordering::Relaxed);
+            if end != Self::UNCOUNTED {
+                start = end;
+                break;
+            }
+            uncounted -= 1;
+        }
+        let spent = Cell::new(start);
+        let budget = Budget::for_table(bytes, &spent);
+        for earlier in uncounted..index {
+            // Only its steps matter here, not whether it can be collected.
+            let _ = collect(earlier, [SetTarget::none(); 4], &budget);
+            ends[earlier].store(spent.get(), Ordering::Relaxed);
+        }
+        let complete = collect(index, sets, &budget);
+        ends[index].store(spent.get(), Ordering::Relaxed);
+        complete
     }
 }
 
@@ -991,40 +1056,53 @@ pub unsafe extern "C" fn hr_ot_layout_lookup_collect_glyphs(
             SetTarget::new(glyphs_output),
         )
     };
+    let sets = [before, input, after, output];
     let complete = match table_tag {
         GSUB_TAG => font.tables().gsub().ok().and_then(|table| {
             let list = table.lookup_list().ok()?;
-            let lookup = list.lookups().get(lookup_index as usize).ok()?;
-            let bytes = table.offset_data().len();
-            let spent = Cell::new(0);
-            let budget = Budget::for_table(bytes, &spent);
-            let complete = collect_substitution(
-                lookup,
-                &list,
-                before,
-                input,
-                after,
-                output,
-                &budget,
-                &mut HashSet::new(),
-                0,
+            let lookups = list.lookups();
+            lookups.get(lookup_index as usize).ok()?;
+            let complete = face.collect_work[0].collect_lookup(
+                table.offset_data().len(),
+                lookups.len(),
+                lookup_index as usize,
+                sets,
+                |index, [before, input, after, output], budget| {
+                    collect_substitution(
+                        lookups.get(index)?,
+                        &list,
+                        before,
+                        input,
+                        after,
+                        output,
+                        budget,
+                        &mut HashSet::new(),
+                        0,
+                    )
+                },
             );
             Some(complete)
         }),
         GPOS_TAG => font.tables().gpos().ok().and_then(|table| {
             let list = table.lookup_list().ok()?;
-            let lookup = list.lookups().get(lookup_index as usize).ok()?;
-            let bytes = table.offset_data().len();
-            let spent = Cell::new(0);
-            let budget = Budget::for_table(bytes, &spent);
-            let complete = collect_positioning(lookup, input, &budget);
+            let lookups = list.lookups();
+            lookups.get(lookup_index as usize).ok()?;
+            let complete = face.collect_work[1].collect_lookup(
+                table.offset_data().len(),
+                lookups.len(),
+                lookup_index as usize,
+                sets,
+                |index, [_, input, _, _], budget| {
+                    collect_positioning(lookups.get(index)?, input, budget)
+                },
+            );
             Some(complete)
         }),
         _ => None,
     };
     let Some(complete) = complete else { return };
     if !matches!(complete, Ok(true)) {
-        for set in [before, input, after, output] {
+        for set in sets {
             set.include_all_glyphs();
         }
     }
@@ -1068,6 +1146,37 @@ fn scale_metric(value: F48Dot16, scale: i32, upem: i32) -> i32 {
     ot_round(value.to_f64() * f64::from(scale) / f64::from(upem)) as i32
 }
 
+/// Reads a `BASE` coordinate at `coords` and `ppem`.
+///
+/// Precompute the region scalars once so repeated references to a region
+/// reuse its scalar across all indices of the delta set.
+fn base_coord(base: &Base<'_>, coord: &BaseCoord<'_>, coords: &[F2Dot14], ppem: u16) -> BaseValue {
+    // The stored coordinate and its device adjustment, with no delta applied.
+    let mut value = BaseInstance::new(base.clone()).coord_for_ppem(coord, ppem);
+    if coords.is_empty() {
+        return value;
+    }
+    let Some(DeviceOrVariationIndex::VariationIndex(index)) = coord.device() else {
+        return value;
+    };
+    let Some(Ok(store)) = base.item_var_store() else {
+        return value;
+    };
+    let region_count = store
+        .variation_region_list()
+        .map_or(0, |list| list.variation_regions().len());
+    let mut scalars = vec![Fixed::ZERO; region_count];
+    // A region that cannot be read ends the run, and the delta computes
+    // whatever is missing, failing on it exactly as it would without scalars.
+    let computed = store.compute_scalars(coords, &mut scalars);
+    if let Some(delta) =
+        store.compute_delta_with_scalars(index.into(), coords, &scalars[..computed])
+    {
+        value.value += delta;
+    }
+    value
+}
+
 fn baseline(
     font: &hr_font_t,
     baseline_tag: hr_ot_layout_baseline_tag_t,
@@ -1076,7 +1185,6 @@ fn baseline(
 ) -> Option<hr_position_t> {
     let instance = font.instance()?;
     let base = instance.tables().base().ok()?;
-    let base = BaseInstance::with_coords(base, instance.normalized_coords());
     let horizontal = matches!(axis(direction), BaseAxis::Horizontal);
     // The baseline is a y coordinate in horizontal text and an x coordinate
     // in vertical text, so use the ppem and scale of that coordinate axis.
@@ -1084,12 +1192,10 @@ fn baseline(
     // OpenType device tables address a 16-bit ppem. A larger setting cannot
     // select an entry, but the design-unit coordinate remains available.
     let device_ppem = u16::try_from(ppem).unwrap_or(0);
-    let value = base.baseline_for_ppem(
-        tag_to_rust(baseline_tag),
-        axis(direction),
-        tag_to_rust(script_tag),
-        device_ppem,
-    )?;
+    let coord = base
+        .axis(axis(direction))?
+        .baseline_coord(tag_to_rust(baseline_tag), tag_to_rust(script_tag))?;
+    let value = base_coord(&base, &coord, instance.normalized_coords(), device_ppem);
     let scale = if horizontal {
         font.y_scale
     } else {

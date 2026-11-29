@@ -119,6 +119,8 @@ const _: () = {
     shared_between_threads::<SetValues>();
     // So is a map, which keeps its entries in fields of its own.
     shared_between_threads::<hr_map_t>();
+    // A face's names are indexed once, by whichever thread asks for one first.
+    shared_between_threads::<NameIndex>();
     // A face's outlines are built once, by whichever thread draws first.
     #[cfg(feature = "draw")]
     shared_between_threads::<rendering::RenderData>();

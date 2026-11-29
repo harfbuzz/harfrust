@@ -640,7 +640,7 @@ mod painting {
                 ),
                 0
             );
-            assert_eq!(seen, 0.0);
+            assert_eq!(seen.classify(), core::num::FpCategory::Zero);
             hr_paint_funcs_destroy(funcs);
         }
     }

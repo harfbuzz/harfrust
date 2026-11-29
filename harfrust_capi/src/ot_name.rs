@@ -85,39 +85,77 @@ fn score(record: &NameRecord) -> Option<u8> {
     })
 }
 
-fn select_name<'a>(
-    table: &Name<'a>,
-    ltag: &[u8],
-    name_id: hr_ot_name_id_t,
-    requested: &str,
-) -> Option<(u8, &'a [u8])> {
-    table
-        .name_record()
-        .iter()
-        .enumerate()
-        .filter_map(|(index, record)| {
-            if record.name_id().to_u16() as c_uint != name_id {
-                return None;
-            }
-            let score = score(record)?;
-            let language = platform_language(ltag, record)?;
-            let exact = requested.eq_ignore_ascii_case(language);
-            let fallback = requested
-                .get(..language.len())
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(language))
-                && requested.as_bytes().get(language.len()) == Some(&b'-');
-            if !exact && !fallback {
-                return None;
-            }
-            // Prefer an exact language, then the best encoding, then record order.
-            Some(((u8::from(!exact), score, index), record))
-        })
-        .min_by_key(|(key, _)| *key)
-        .and_then(|((_, score, _), record)| {
-            let start = record.string_offset().non_null().unwrap_or(0);
-            let end = start + record.length() as usize;
-            Some((score, table.string_data().as_bytes().get(start..end)?))
-        })
+/// The usable records of a face's `name` table, sorted by name ID, language,
+/// encoding score and record order, so that a query is a binary search rather
+/// than a walk over every record. A table can hold 65535 records, and the
+/// font also chooses how many names its other tables send a caller to fetch,
+/// so a scan per query would make listing a font's names quadratic in its size.
+pub(crate) struct NameIndex(Box<[NameEntry]>);
+
+/// Ordered by its fields, in the order they are declared.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct NameEntry {
+    name_id: u16,
+    /// The record's BCP 47 language, in ASCII lowercase.
+    language: Box<str>,
+    score: u8,
+    /// The record's position in the table.
+    index: u16,
+}
+
+impl NameIndex {
+    fn new(table: &Name, ltag: &[u8]) -> Self {
+        let mut entries: Vec<_> = table
+            .name_record()
+            .iter()
+            .zip(0..=u16::MAX)
+            .filter_map(|(record, index)| {
+                let score = score(record)?;
+                let language = platform_language(ltag, record)?;
+                Some(NameEntry {
+                    name_id: record.name_id().to_u16(),
+                    language: language.to_ascii_lowercase().into(),
+                    score,
+                    index,
+                })
+            })
+            .collect();
+        entries.sort_unstable();
+        Self(entries.into_boxed_slice())
+    }
+
+    /// The best record for a name in exactly this lowercase language: the one
+    /// with the best encoding, and of those the first in the table.
+    fn find(&self, name_id: u16, language: &str) -> Option<&NameEntry> {
+        let at = self
+            .0
+            .partition_point(|entry| (entry.name_id, &*entry.language) < (name_id, language));
+        self.0
+            .get(at)
+            .filter(|entry| entry.name_id == name_id && &*entry.language == language)
+    }
+
+    fn select<'a>(
+        &self,
+        table: &Name<'a>,
+        name_id: hr_ot_name_id_t,
+        requested: &str,
+    ) -> Option<(u8, &'a [u8])> {
+        let name_id = u16::try_from(name_id).ok()?;
+        let requested = requested.to_ascii_lowercase();
+        // Prefer an exact language, then the best encoding, then record order.
+        // Failing an exact language, any parent of the requested one will do.
+        let entry = self.find(name_id, &requested).or_else(|| {
+            requested
+                .match_indices('-')
+                .filter_map(|(end, _)| self.find(name_id, &requested[..end]))
+                .min_by_key(|entry| (entry.score, entry.index))
+        })?;
+        let record = table.name_record().get(usize::from(entry.index))?;
+        let start = record.string_offset().non_null().unwrap_or(0);
+        let end = start + record.length() as usize;
+        Some((entry.score, table.string_data().as_bytes().get(start..end)?))
+    }
 }
 
 /// Returns a localized name's full UTF-16 length, excluding the terminator.
@@ -152,6 +190,9 @@ pub unsafe extern "C" fn hr_ot_name_get_utf16(
         .font()
         .and_then(|font| font.tables().name().ok())
         .and_then(|table| {
+            if let Some(index) = face.name_index.get() {
+                return index.select(&table, name_id, requested);
+            }
             // ltag is outside HarfRust's shaping table cache; fetch it through
             // the face's generic table source so callback faces work too.
             // SAFETY: `raw_face` is `face` as the caller passed it: `NULL`, or
@@ -164,13 +205,19 @@ pub unsafe extern "C" fn hr_ot_name_get_utf16(
             // returned, with a reference that is this code's until it is
             // released below, so it is live while `data` is used.
             let data = unsafe { object::or_empty(blob.cast_const()) };
-            let selected = select_name(&table, data.bytes(), name_id, requested);
+            let index = NameIndex::new(&table, data.bytes());
             // SAFETY: `blob` is live, and the reference released is the one
             // `hr_face_reference_table` handed this code to own. `data` is
-            // not used again, and `selected` borrows from `table`, not from
-            // the blob.
+            // not used again, and `index` owns its languages rather than
+            // borrowing them from the blob.
             unsafe { hr_blob_destroy(blob) };
-            selected
+            // The table callback and the blob's destroy function have
+            // returned, so the cell is never held across the caller's code:
+            // either may ask this face for a name. Of two indexes built at
+            // once, the first is kept.
+            face.name_index
+                .get_or_init(|| index)
+                .select(&table, name_id, requested)
         });
     // SAFETY: `Page::terminated` needs the count null or writable, and, with
     // neither pointer null, set to a number of units the array is writable
