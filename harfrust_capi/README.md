@@ -13,8 +13,12 @@ as HarfBuzz itself without collisions.
 #include <hr.h>
 
 hr_blob_t   *blob   = hr_blob_create_from_file("font.ttf");
-hr_face_t   *face   = hr_face_create(blob, 0);
+hr_face_t   *face   = hr_face_create_or_fail(blob, 0);
+hr_blob_destroy(blob);
+if (!face) return 1;
 hr_font_t   *font   = hr_font_create(face);
+hr_face_destroy(face);
+if (font == hr_font_get_empty()) return 1;
 hr_buffer_t *buffer = hr_buffer_create();
 
 hr_buffer_add_utf8(buffer, "Hello", -1, 0, -1);
@@ -26,6 +30,8 @@ hr_glyph_info_t     *infos     = hr_buffer_get_glyph_infos(buffer, &count);
 hr_glyph_position_t *positions = hr_buffer_get_glyph_positions(buffer, &count);
 ```
 
+For display, use the available glyphs even if the buffer reached a shaping
+limit. Call `hr_buffer_allocation_successful` when a complete result matters.
 See [`examples/shape.c`](examples/shape.c) for a complete program.
 
 ## Drop-in replacement for HarfBuzz
@@ -38,8 +44,12 @@ shaping code builds unchanged:
 #include <hr-hb.h>
 
 hb_blob_t   *blob   = hb_blob_create_from_file("font.ttf");
-hb_face_t   *face   = hb_face_create(blob, 0);
+hb_face_t   *face   = hb_face_create_or_fail(blob, 0);
+hb_blob_destroy(blob);
+if (!face) return 1;
 hb_font_t   *font   = hb_font_create(face);
+hb_face_destroy(face);
+if (font == hb_font_get_empty()) return 1;
 hb_buffer_t *buffer = hb_buffer_create();
 
 hb_buffer_add_utf8(buffer, "Hello", -1, 0, -1);
@@ -164,7 +174,7 @@ destroy callback returns, as in HarfBuzz.
 `hr_*_create` never returns `NULL`: on failure it returns an immortal empty
 object, and the `_or_fail` variants return `NULL` instead. As in HarfBuzz this
 means a chain of calls can be written without checking every result, and the
-error surfaces as an empty shaping result rather than a crash.
+caller can check the final object before using it.
 
 An object passed to a function must be live: one this API returned, and that
 has not been freed. `NULL` in place of an object is not a conforming call, in

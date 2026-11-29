@@ -1897,8 +1897,6 @@ mod tests {
         );
     }
 
-    // The look-ahead bound must not split an ordinary syllable whose matra
-    // follows a few joiners.
     #[test]
     fn short_joiner_run_before_matra_stays_in_the_syllable() {
         let mut buffer = buffer_with_categories(&[
@@ -1916,10 +1914,6 @@ mod tests {
             .all(|info| info.syllable() == syllable));
     }
 
-    // A long-but-valid syllable: a joiner run of more than
-    // `MAX_SYLLABLE_LOOKAHEAD` before a matra is still one consonant syllable,
-    // the same as an unbounded scan. The look-ahead memo must bound the DoS
-    // without splitting this.
     #[test]
     fn long_joiner_run_before_matra_stays_in_the_syllable() {
         let mut categories = alloc::vec![category::OT_C];

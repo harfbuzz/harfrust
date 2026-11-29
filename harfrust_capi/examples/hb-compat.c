@@ -18,14 +18,19 @@ int main(int argc, char **argv) {
     return 2;
   }
 
-  hb_blob_t *blob = hb_blob_create_from_file_or_fail(argv[1]);
-  if (blob == NULL) {
-    fprintf(stderr, "could not read %s\n", argv[1]);
+  hb_blob_t *blob = hb_blob_create_from_file(argv[1]);
+  hb_face_t *face = hb_face_create_or_fail(blob, 0);
+  hb_blob_destroy(blob);
+  if (face == NULL) {
+    fprintf(stderr, "could not open face 0 of %s\n", argv[1]);
     return 1;
   }
 
-  hb_face_t *face = hb_face_create(blob, 0);
   hb_font_t *font = hb_font_create(face);
+  if (font == hb_font_get_empty()) {
+    hb_face_destroy(face);
+    return 1;
+  }
   hb_font_set_scale(font, 16 * 64, 16 * 64); /* 26.6 fixed point at 16px */
 
   hb_buffer_t *buffer = hb_buffer_create();
@@ -44,10 +49,7 @@ int main(int argc, char **argv) {
   no_liga.start = HB_FEATURE_GLOBAL_START;
   no_liga.end = HB_FEATURE_GLOBAL_END;
 
-  if (!hb_shape_full(font, buffer, &no_liga, 1, NULL)) {
-    fprintf(stderr, "shaping ran out of room\n");
-    return 1;
-  }
+  hb_shape(font, buffer, &no_liga, 1);
 
   unsigned int count = 0;
   hb_glyph_info_t *infos = hb_buffer_get_glyph_infos(buffer, &count);
@@ -69,6 +71,5 @@ int main(int argc, char **argv) {
   hb_buffer_destroy(buffer);
   hb_font_destroy(font);
   hb_face_destroy(face);
-  hb_blob_destroy(blob);
   return 0;
 }

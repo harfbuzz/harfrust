@@ -53767,6 +53767,18 @@ fn indic_joiners_007() {
 }
 
 #[test]
+fn indic_joiners_008() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/63e224dcb3d559d590f80c83b832cfca789e5dcc.ttf",
+            "\u{200D}\u{200C}\u{0ACD}",
+            "--cluster-level=1",
+        ),
+        "[space=0+0|uni25CC=1+596|space=1+0|uni0ACD=2@-298,0+0]"
+    );
+}
+
+#[test]
 fn indic_malayalam_dot_reph_001() {
     assert_eq!(
         shape(
@@ -64810,6 +64822,30 @@ fn use_syllable_074() {
             "--font-funcs=ot --show-flags --unsafe-to-concat --safe-to-insert-tatweel --cluster-level=3",
         ),
         "[ka.isol=0+600#2|space=1+0#3|ka.isol=2+600#2]"
+    );
+}
+
+#[test]
+fn use_syllable_075() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/AdobeBlank2.ttf",
+            "\u{13437}\u{13437}",
+            "--no-glyph-names --no-positions --show-flags --unsafe-to-concat",
+        ),
+        "[1=0|1=1#3]"
+    );
+}
+
+#[test]
+fn use_syllable_076() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/AdobeBlank2.ttf",
+            "\u{13437}\u{13437}\u{13000}",
+            "--no-glyph-names --no-positions --show-flags --unsafe-to-concat",
+        ),
+        "[1=0|1=1#3|1=2#3]"
     );
 }
 

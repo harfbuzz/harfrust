@@ -27,17 +27,19 @@ int main(int argc, char **argv) {
     return 2;
   }
 
-  /* Constructors never return NULL; on failure they hand back an immortal
-     empty object, so a whole chain can be written without checking each
-     step. Use the _or_fail variants when you want NULL instead. */
-  hr_blob_t *blob = hr_blob_create_from_file_or_fail(argv[1]);
-  if (blob == NULL) {
-    fprintf(stderr, "could not read %s\n", argv[1]);
+  hr_blob_t *blob = hr_blob_create_from_file(argv[1]);
+  hr_face_t *face = hr_face_create_or_fail(blob, 0);
+  hr_blob_destroy(blob);
+  if (face == NULL) {
+    fprintf(stderr, "could not open face 0 of %s\n", argv[1]);
     return 1;
   }
 
-  hr_face_t *face = hr_face_create(blob, 0);
   hr_font_t *font = hr_font_create(face);
+  if (font == hr_font_get_empty()) {
+    hr_face_destroy(face);
+    return 1;
+  }
 
   /* Positions come back in font units unless a scale is set. For 26.6 fixed
      point at 16px, this would be hr_font_set_scale(font, 16 * 64, 16 * 64). */
@@ -106,6 +108,5 @@ int main(int argc, char **argv) {
   hr_buffer_destroy(buffer);
   hr_font_destroy(font);
   hr_face_destroy(face);
-  hr_blob_destroy(blob);
   return 0;
 }

@@ -723,6 +723,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn css_settings_keep_tag_and_value_together() {
+        let args = Args::try_parse_from([
+            "hr-shape",
+            r#"--features="liga" 0, "smcp""#,
+            r#"--variations="wght" 900, slnt -7.5"#,
+        ])
+        .unwrap();
+        assert_eq!(
+            args.features,
+            ["-liga".parse().unwrap(), "smcp".parse().unwrap()]
+        );
+        assert_eq!(
+            args.variations,
+            [
+                Variation::parse_setting("wght=900").unwrap(),
+                Variation::parse_setting("slnt=-7.5").unwrap()
+            ]
+        );
+    }
+
+    #[test]
     fn trace_stream_has_harfbuzz_prefix_and_line_numbers() {
         let font = concat!(
             env!("CARGO_MANIFEST_DIR"),

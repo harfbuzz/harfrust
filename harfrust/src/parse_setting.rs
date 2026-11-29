@@ -52,7 +52,9 @@ impl ParseSetting for Variation {
             if let Some(quote) = quote {
                 p.consume_byte(quote)?;
             }
+            p.skip_spaces();
             let _ = p.consume_byte(b'=');
+            p.skip_spaces();
             let value = p.consume_f32()?;
             p.skip_spaces();
             p.at_end().then_some(Variation::new(tag, value))

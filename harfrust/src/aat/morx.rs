@@ -1067,6 +1067,18 @@ struct ContextualCtx<T> {
     table: T,
 }
 
+// Non-advancing actions can repeat their substitution and GDEF lookups on
+// the same glyph. Fail here even at end of text, where the driver stops
+// before charging another transition.
+fn charge_repeated_action(buffer: &mut crate::Buffer, cost: i32) -> bool {
+    buffer.max_ops = buffer.max_ops.saturating_sub(cost);
+    if buffer.max_ops <= 0 {
+        buffer.successful = false;
+        return false;
+    }
+    true
+}
+
 impl<T> ContextualCtx<T> {
     const SET_MARK: u16 = 0x8000;
     const DONT_ADVANCE: u16 = 0x4000;
@@ -1076,6 +1088,10 @@ impl<T> ContextualCtx<T> {
     where
         T: ContextualActions<P>,
     {
+        if entry.flags & Self::DONT_ADVANCE != 0 && !charge_repeated_action(ac.buffer, 64) {
+            return;
+        }
+
         let mut replacement = None;
 
         if T::mark_action(&entry.payload) {
@@ -1095,7 +1111,7 @@ impl<T> ContextualCtx<T> {
             // (it gives up past 255), and an entry that doesn't advance can
             // ask for that walk again on the same glyph. Charge the walk to
             // the budget like move_to() and merge_clusters() charge their
-            // ranges, so the driver forces an advance once it is spent.
+            // ranges.
             let walk = end.wrapping_sub(self.mark);
             if walk <= 255 {
                 ac.buffer.max_ops -= walk as i32;
@@ -1426,6 +1442,7 @@ impl<T> LigatureCtx<T> {
     fn perform_action<P>(
         &mut self,
         mut ligature_actions_index: usize,
+        flags: u16,
         ac: &mut AatApplyContext,
     ) -> Option<()>
     where
@@ -1439,6 +1456,10 @@ impl<T> LigatureCtx<T> {
 
         if ac.buffer.idx >= ac.buffer.len {
             return Some(()); // TODO: Work on previous instead?
+        }
+
+        if flags & Self::DONT_ADVANCE != 0 && !charge_repeated_action(ac.buffer, 16) {
+            return Some(());
         }
 
         let mut cursor = self.match_length;
@@ -1564,7 +1585,7 @@ where
         }
 
         if let Some(ligature_actions_index) = T::action_start(entry) {
-            return self.perform_action::<P>(ligature_actions_index, ac);
+            return self.perform_action::<P>(ligature_actions_index, entry.flags, ac);
         }
 
         Some(())
@@ -1855,7 +1876,7 @@ mod tests {
         // state without advancing: a loop that only the buffer's work budget
         // ends. `b`, glyph 2, is out of the machine's classes.
         #[rustfmt::skip]
-        let morx: Vec<u8> = vec![
+        const MORX: &[u8] = &[
             0, 2, 0, 0,  0, 0, 0, 1, // version 2, one chain
             0, 0, 0, 1,  0, 0, 0, 104,  0, 0, 0, 0,  0, 0, 0, 1, // default flags, length, no features, one subtable
             0, 0, 0, 88,  0x20, 0, 0, 1,  0, 0, 0, 1, // length, Contextual in any direction, flags
@@ -1877,7 +1898,7 @@ mod tests {
         .unwrap();
         let tables = TableFunction::new(Arc::new(move |tag| {
             if tag == Tag::new(b"morx") {
-                Some(Blob::from(morx.clone()))
+                Some(Blob::from(MORX))
             } else {
                 source
                     .data_for_tag(tag)
@@ -1896,6 +1917,37 @@ mod tests {
             buffer.guess_segment_properties();
             let _ = shape(&shaper, &mut buffer, ShapeOptions::new());
             assert_eq!(buffer.successful, successful, "{text}");
+        }
+
+        // At end of text the driver exits immediately after the action.
+        // The action itself must report having spent the last 64 units.
+        let subtable = morx::Subtable::read(FontData::new(&MORX[24..])).unwrap();
+        let morx::SubtableKind::Contextual(table) = subtable.kind().unwrap() else {
+            unreachable!()
+        };
+        let entry = table.state_table.entry(0, 4).unwrap();
+        let mut ctx = ContextualCtx {
+            mark_set: true,
+            mark: 0,
+            table,
+        };
+        let plan = crate::ShapePlan::new(&font, crate::Direction::LeftToRight, None, None, &[]);
+        for budget in [64, 65] {
+            let mut buffer = Buffer::new();
+            buffer.push(1, 0);
+            buffer.idx = buffer.len;
+            buffer.max_ops = budget;
+            let mut ac = AatApplyContext::new(
+                &plan,
+                shaper.layout(),
+                crate::Scale::default(),
+                &mut buffer,
+                #[cfg(feature = "tracing")]
+                &shaper,
+            );
+            ctx.transition(&entry, &mut ac).unwrap();
+            assert_eq!(buffer.max_ops, budget - 64);
+            assert_eq!(buffer.successful, budget > 64);
         }
     }
 
