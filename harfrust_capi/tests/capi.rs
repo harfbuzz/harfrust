@@ -2647,24 +2647,34 @@ fn an_unknown_serialization_format_survives_the_round_trip() {
         );
 
         // Handing it back asks for a format that does not exist, which
-        // serializes nothing rather than misbehaving.
+        // serializes nothing rather than misbehaving. So does JSON, which
+        // has a name but is not supported. Nothing is still a string: the
+        // destination is terminated, as HarfBuzz leaves it, for a caller
+        // that reads it without looking at the counts.
         with_font(|_, font| {
             let buffer = buffer_with_text(TEXT);
             hr_shape(font, buffer, ptr::null(), 0);
-            let mut dest = [0i8; 64];
-            let mut consumed = 0;
-            let items = hr_buffer_serialize_glyphs(
-                buffer,
-                0,
-                hr_buffer_get_length(buffer),
-                dest.as_mut_ptr(),
-                dest.len() as c_uint,
-                &raw mut consumed,
-                font,
+            for format in [
                 unknown,
-                HR_BUFFER_SERIALIZE_FLAG_DEFAULT,
-            );
-            assert_eq!((items, consumed), (0, 0));
+                HR_BUFFER_SERIALIZE_FORMAT_JSON,
+                HR_BUFFER_SERIALIZE_FORMAT_INVALID,
+            ] {
+                let mut dest = [0x7f; 64];
+                let mut consumed = 1;
+                let items = hr_buffer_serialize_glyphs(
+                    buffer,
+                    0,
+                    hr_buffer_get_length(buffer),
+                    dest.as_mut_ptr(),
+                    dest.len() as c_uint,
+                    &raw mut consumed,
+                    font,
+                    format,
+                    HR_BUFFER_SERIALIZE_FLAG_DEFAULT,
+                );
+                assert_eq!((items, consumed), (0, 0));
+                assert_eq!(dest[0], 0);
+            }
             hr_buffer_destroy(buffer);
         });
     }
