@@ -64826,6 +64826,30 @@ fn use_syllable_074() {
 }
 
 #[test]
+fn use_syllable_075() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/AdobeBlank2.ttf",
+            "\u{13437}\u{13437}",
+            "--no-glyph-names --no-positions --show-flags --unsafe-to-concat",
+        ),
+        "[1=0|1=1#3]"
+    );
+}
+
+#[test]
+fn use_syllable_076() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/AdobeBlank2.ttf",
+            "\u{13437}\u{13437}\u{13000}",
+            "--no-glyph-names --no-positions --show-flags --unsafe-to-concat",
+        ),
+        "[1=0|1=1#3|1=2#3]"
+    );
+}
+
+#[test]
 fn use_vowel_letter_spoofing_001() {
     assert_eq!(
         shape(
