@@ -93,7 +93,7 @@ and imports the standard HarfBuzz host functions from the `env` module:
 - outline/blob/coords: `glyph_outline_free`, `blob_free`, `coords_free`
 - shaping: `shape_with` (the `ot` shaper), `feature_copy_contents`,
   `features_free`
-- debug: `debugprint` through `debugprint4`
+- debug: `debugprint` through `debugprint4` (output in debug builds only)
 
 Unknown function imports (for example wasm-bindgen helpers) are bound to
 zero-returning stubs so that modules which never call them still instantiate.

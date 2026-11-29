@@ -14,10 +14,10 @@
 
 pub(crate) mod allocator;
 
-#[cfg(feature = "std")]
+#[cfg(all(feature = "std", debug_assertions))]
 use alloc::string::String;
 use alloc::vec::Vec;
-#[cfg(feature = "std")]
+#[cfg(all(feature = "std", debug_assertions))]
 use core::fmt::Write as _;
 #[cfg(not(feature = "std"))]
 #[allow(unused_imports)]
@@ -1910,9 +1910,16 @@ fn api_script_get_horizontal_direction<'a, 'b, 'c>(
 // Debug output
 // ---------------------------------------------------------------------------
 
+/// Prints a module's debug message to stderr, in debug builds only.
+///
+/// A font's module is not trusted, so a release build does not let it write
+/// to the embedder's stderr. HarfBuzz likewise compiles these messages out
+/// unless it is built with `HB_DEBUG_WASM`.
 fn debug_message<T>(caller: &Caller<'_, T>, memory: Memory, ptr: u32, args: &[i32]) {
-    #[cfg(feature = "std")]
+    #[cfg(all(feature = "std", debug_assertions))]
     {
+        use std::io::Write as _;
+
         let Some(message) = read_cstr(caller, memory, ptr) else {
             return;
         };
@@ -1920,9 +1927,10 @@ fn debug_message<T>(caller: &Caller<'_, T>, memory: Memory, ptr: u32, args: &[i3
         for arg in args {
             let _ = write!(text, ": {arg}");
         }
-        std::eprintln!("[wasm] {text}");
+        // Not `eprintln!`, which panics if stderr cannot be written.
+        let _ = writeln!(std::io::stderr(), "[wasm] {text}");
     }
-    #[cfg(not(feature = "std"))]
+    #[cfg(not(all(feature = "std", debug_assertions)))]
     {
         let _ = (caller, memory, ptr, args);
     }
