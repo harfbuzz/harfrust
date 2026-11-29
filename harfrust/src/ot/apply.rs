@@ -153,6 +153,7 @@ pub fn match_input(
                 return Some(false);
             }
         }
+        iter.buffer.spend_steps(1);
 
         total_component_count += this.lig_num_comps_in_ligation();
     }
@@ -167,6 +168,19 @@ pub fn match_input(
     ctx.match_positions[0] = iter.buffer.idx as u32;
 
     Some(true)
+}
+
+/// The matching steps charged for each glyph matched in a backtrack or
+/// lookahead sequence of `count` values. Unlike the input, these sequences
+/// can be longer than `MAX_CONTEXT_LENGTH`. Coverages are not cached then,
+/// and reading one for every glyph costs several times a cached lookup.
+#[inline(always)]
+fn context_step_cost(count: usize) -> usize {
+    if count > MAX_CONTEXT_LENGTH {
+        4
+    } else {
+        1
+    }
 }
 
 pub fn match_backtrack(
@@ -185,12 +199,15 @@ pub fn match_backtrack(
         iter.buffer.index_failed();
     }
 
+    let step_cost = context_step_cost(backtrack.len());
     for glyph_data in backtrack {
         let mut unsafe_from = 0;
         if !iter.prev_with_data(Some(&mut unsafe_from), glyph_data) {
             *match_start = unsafe_from;
             return false;
         }
+        // Charged as in `match_input`.
+        iter.buffer.spend_steps(step_cost);
     }
 
     *match_start = iter.index();
@@ -217,12 +234,15 @@ pub fn match_lookahead(
         iter.buffer.index_failed();
     }
 
+    let step_cost = context_step_cost(lookahead.len());
     for glyph_data in lookahead {
         let mut unsafe_to = 0;
         if !iter.next_with_data(Some(&mut unsafe_to), glyph_data) {
             *end_index = unsafe_to;
             return false;
         }
+        // Charged as in `match_input`.
+        iter.buffer.spend_steps(step_cost);
     }
 
     *end_index = iter.index() + 1;
