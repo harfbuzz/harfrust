@@ -299,7 +299,9 @@ fn apply_simple_kerning<T: SimpleKerning>(c: &mut AatApplyContext, subtable: &Su
         let mut unsafe_to = 0;
         if !iter.next(Some(&mut unsafe_to)) {
             iter.buffer.unsafe_to_concat(Some(i), Some(unsafe_to));
-            i += 1;
+            // No glyph before `unsafe_to` can start a pair: the search skipped
+            // them or stopped at one outside the kern mask. Don't rescan them.
+            i = unsafe_to;
             continue;
         }
 
@@ -1028,6 +1030,59 @@ mod tests {
             shape(&shaper, &mut buffer, ShapeOptions::new()).unwrap();
             assert!(!buffer.successful);
         }
+    }
+
+    #[test]
+    fn simple_kerning_does_not_rescan_skipped_glyphs() {
+        use crate::{font::Font, Buffer, Direction, ShapePlan, ShaperFont, Tag};
+        use alloc::sync::Arc;
+        use read_fonts::model::{Blob, TableFunction};
+
+        #[rustfmt::skip]
+        let kerx = [
+            0u8, 2, 0, 0, 0, 0, 0, 1, // version, padding, one subtable
+            0, 0, 0, 36, 0, 0, 0, 0, 0, 0, 0, 0, // length, format 0, tuple count
+            0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // one pair
+            0, 1, 0, 1, 0xFF, 0xF6, // glyphs 1, 1: -10
+            0, 0, // padding
+        ];
+        let tables = TableFunction::new(Arc::new(move |tag| {
+            if tag == Tag::new(b"kerx") {
+                Some(Blob::from(kerx.to_vec()))
+            } else if tag == Tag::new(b"maxp") {
+                Some(Blob::from(vec![0, 0, 0x50, 0, 0, 2]))
+            } else {
+                None
+            }
+        }));
+        let font = Font::new(tables, 0).unwrap();
+        let shaper = ShaperFont::new(&font);
+        let plan = ShapePlan::new(&font, Direction::LeftToRight, None, None, &[]);
+        assert!(plan.apply_kerx);
+
+        // A run of marks has no second glyph for any of them. One search
+        // establishes that; it is charged 1/32 of a unit per skipped glyph.
+        const MARKS: usize = 4096;
+        let mut buffer = Buffer::new();
+        buffer.push_codepoints(&[1; MARKS]);
+        buffer.set_direction(Direction::LeftToRight);
+        buffer.clear_positions();
+        buffer.allocate_gsubgpos_vars();
+        for glyph in buffer.glyph_infos_mut() {
+            glyph.mask = plan.kern_mask;
+            glyph.set_glyph_props(GlyphPropsFlags::MARK.bits());
+        }
+        buffer.max_ops = (MARKS / 32) as i32;
+        crate::aat::layout::position(
+            &plan,
+            shaper.layout(),
+            shaper.scale(),
+            &mut buffer,
+            #[cfg(feature = "tracing")]
+            &shaper,
+        );
+        assert!(buffer.successful);
+        assert!(buffer.max_ops >= 0);
     }
 
     #[test]

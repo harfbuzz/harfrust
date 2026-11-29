@@ -113,6 +113,7 @@ impl<'a> CachedAatTables<'a> {
                 && is_within_subtable_limit(
                     morx.chains()
                         .iter()
+                        .take(morx.n_chains() as usize)
                         .flatten()
                         .map(|chain| chain.n_subtables()),
                 )
@@ -121,6 +122,7 @@ impl<'a> CachedAatTables<'a> {
             is_within_subtable_limit(
                 mort.chains()
                     .iter()
+                    .take(mort.n_chains() as usize)
                     .flatten()
                     .map(|chain| u32::from(chain.n_subtables())),
             )
@@ -171,11 +173,15 @@ pub(crate) struct MorphTableCache<'a> {
 impl<'a> MorphTableCache<'a> {
     fn new_morx(morx: &Morx<'a>, num_glyphs: u32, budget: &Budget) -> Self {
         let mut cache = Self::default();
-        for (chain_index, chain) in morx.chains().iter().enumerate() {
+        // The arrays run to the end of their data whatever the counts say, so
+        // stop at the declared counts, which are what `MAX_SUBTABLES` limits.
+        let n_chains = morx.n_chains() as usize;
+        for (chain_index, chain) in morx.chains().iter().take(n_chains).enumerate() {
             let Ok(chain) = chain else {
                 continue;
             };
-            for subtable in chain.subtables().iter() {
+            let n_subtables = chain.n_subtables() as usize;
+            for subtable in chain.subtables().iter().take(n_subtables) {
                 let Ok(subtable) = subtable else {
                     continue;
                 };
@@ -197,11 +203,14 @@ impl<'a> MorphTableCache<'a> {
 
     fn new_mort(mort: &Mort<'a>, num_glyphs: u32, budget: &Budget) -> Self {
         let mut cache = Self::default();
-        for (chain_index, chain) in mort.chains().iter().enumerate() {
+        // As for `morx`, stop at the declared counts.
+        let n_chains = mort.n_chains() as usize;
+        for (chain_index, chain) in mort.chains().iter().take(n_chains).enumerate() {
             let Ok(chain) = chain else {
                 continue;
             };
-            for subtable in chain.subtables().iter() {
+            let n_subtables = usize::from(chain.n_subtables());
+            for subtable in chain.subtables().iter().take(n_subtables) {
                 let Ok(subtable) = subtable else {
                     continue;
                 };
@@ -254,7 +263,8 @@ pub(crate) struct KerxTableCache<'a> {
 impl<'a> KerxTableCache<'a> {
     fn new(kerx: &Kerx<'a>, num_glyphs: u32, budget: &Budget) -> Self {
         let mut cache = Self::default();
-        for subtable in kerx.subtables().iter() {
+        // As for `morx`, stop at the declared count.
+        for subtable in kerx.subtables().iter().take(kerx.n_tables() as usize) {
             let Ok(subtable) = subtable else {
                 continue;
             };
@@ -832,5 +842,96 @@ mod tests {
         assert_eq!(cache.subtables.len(), 3);
         assert_eq!(cache.descriptors.len(), 3);
         assert_eq!(budget.remaining().1, 0);
+    }
+
+    #[test]
+    fn morx_cache_stops_at_the_declared_counts() {
+        #[rustfmt::skip]
+        let subtable = [
+            0, 0, 0, 20, // length
+            0, 0, 0, 4, // coverage: non-contextual
+            0, 0, 0, 1, // subFeatureFlags
+            0, 8, 0, 1, 0, 1, 0, 2, // lookup format 8: glyph 1 to glyph 2
+        ];
+        // One chain is declared, with one subtable. The data holds two
+        // chains of two subtables each.
+        #[rustfmt::skip]
+        let mut morx = vec![
+            0, 2, 0, 0, // version 2, unused
+            0, 0, 0, 1, // nChains
+        ];
+        for _ in 0..2 {
+            #[rustfmt::skip]
+            morx.extend_from_slice(&[
+                0, 0, 0, 1, // defaultFlags
+                0, 0, 0, 56, // chainLength
+                0, 0, 0, 0, // nFeatureEntries
+                0, 0, 0, 1, // nSubtables
+            ]);
+            morx.extend_from_slice(&subtable);
+            morx.extend_from_slice(&subtable);
+        }
+        let morx = Morx::read(FontData::new(&morx)).unwrap();
+        let cache = MorphTableCache::new_morx(&morx, 3, &Budget::new(usize::MAX, usize::MAX));
+        assert_eq!(cache.subtables.len(), 1);
+        assert_eq!(cache.descriptors.len(), 1);
+    }
+
+    #[test]
+    fn mort_cache_stops_at_the_declared_counts() {
+        #[rustfmt::skip]
+        let subtable = [
+            0, 16, // length
+            0, 4, // coverage: non-contextual
+            0, 0, 0, 1, // subFeatureFlags
+            0, 8, 0, 1, 0, 1, 0, 2, // lookup format 8: glyph 1 to glyph 2
+        ];
+        // One chain is declared, with one subtable. The data holds two
+        // chains of two subtables each.
+        #[rustfmt::skip]
+        let mut mort = vec![
+            0, 1, 0, 0, // version 1, unused
+            0, 0, 0, 1, // nChains
+        ];
+        for _ in 0..2 {
+            #[rustfmt::skip]
+            mort.extend_from_slice(&[
+                0, 0, 0, 1, // defaultFlags
+                0, 0, 0, 44, // chainLength
+                0, 0, // nFeatureEntries
+                0, 1, // nSubtables
+            ]);
+            mort.extend_from_slice(&subtable);
+            mort.extend_from_slice(&subtable);
+        }
+        let mort = Mort::read(FontData::new(&mort)).unwrap();
+        let cache = MorphTableCache::new_mort(&mort, 3, &Budget::new(usize::MAX, usize::MAX));
+        assert_eq!(cache.subtables.len(), 1);
+        assert_eq!(cache.descriptors.len(), 1);
+    }
+
+    #[test]
+    fn kerx_cache_stops_at_the_declared_count() {
+        #[rustfmt::skip]
+        let subtable = [
+            0, 0, 0, 34, // length
+            0, 0, 0, 0, // coverage: format 0
+            0, 0, 0, 0, // tupleCount
+            0, 0, 0, 1, // nPairs
+            0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, // searchRange, entrySelector, rangeShift
+            0, 1, 0, 1, 0xFF, 0xFF, // left, right, value
+        ];
+        // One subtable is declared. The data holds three.
+        #[rustfmt::skip]
+        let mut kerx = vec![
+            0, 2, 0, 0, // version 2, padding
+            0, 0, 0, 1, // nTables
+        ];
+        for _ in 0..3 {
+            kerx.extend_from_slice(&subtable);
+        }
+        let kerx = Kerx::read(FontData::new(&kerx)).unwrap();
+        let cache = KerxTableCache::new(&kerx, 3, &Budget::new(usize::MAX, usize::MAX));
+        assert_eq!(cache.subtables.len(), 1);
     }
 }
