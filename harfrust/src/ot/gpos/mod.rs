@@ -27,7 +27,12 @@ pub mod attach_type {
 
 /// The cross-direction offset of the glyph at `index`, summed along its
 /// cursive chain.
-pub(crate) fn cross_offset(buffer: &Buffer, mut index: usize, reversed: bool) -> Option<i32> {
+///
+/// Every mark attached to a glyph walks that glyph's chain again, and a
+/// chain can be as long as the buffer, so the links followed are charged to
+/// the buffer's operations, as the search in `find_mark_base()` is. Returns
+/// `None` once those are spent.
+pub(crate) fn cross_offset(buffer: &mut Buffer, mut index: usize, reversed: bool) -> Option<i32> {
     let direction = buffer.direction;
     let pos = buffer.pos.get(..buffer.len).unwrap_or_default();
     let cross = |p: &GlyphPosition| {
@@ -39,6 +44,7 @@ pub(crate) fn cross_offset(buffer: &Buffer, mut index: usize, reversed: bool) ->
     };
     let mut this = pos.get(index).likely()?;
     let mut offset = cross(this);
+    let mut links = 0;
     // An acyclic chain has at most len - 1 links. Cursive lookups with
     // different flags can form a cycle, so bound the walk by the glyph
     // count, as HarfBuzz does.
@@ -57,8 +63,10 @@ pub(crate) fn cross_offset(buffer: &Buffer, mut index: usize, reversed: bool) ->
         };
         (index, this) = parent;
         offset = offset.saturating_add(cross(this));
+        links += 1;
     }
-    Some(offset)
+    // The bound above is per call; charge once, outside the loop.
+    buffer.charge_ops(links).then_some(offset)
 }
 
 /// Running totals of the advances in `pos`: entry `k` is the sum over `pos[..k]`.

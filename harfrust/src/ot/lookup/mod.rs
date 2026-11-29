@@ -221,6 +221,9 @@ fn walk_each(
     use_hot_subtable_cache: bool,
 ) -> Option<()> {
     let glyph = ctx.buffer.cur(0)?.glyph_id;
+    // The walk repeats at every glyph, and subtable offsets may alias, so
+    // the lookup build budget does not bound it. Charge it here.
+    ctx.buffer.spend_steps(lookup.subtables.len());
     for (position, subtable) in lookup.subtables.iter().enumerate() {
         if !subtable.digest.may_have(glyph) {
             continue;
@@ -244,6 +247,8 @@ fn walk_each(
 fn walk_sharing_second_glyph(lookup: &CachedLookup, ctx: &mut ApplyContext, _: bool) -> Option<()> {
     let glyph = ctx.buffer.cur(0)?.glyph_id;
     let mut second = SecondGlyph::Unknown;
+    // Charged as in `walk_each`.
+    ctx.buffer.spend_steps(lookup.subtables.len());
     for subtable in &lookup.subtables {
         if !subtable.digest.may_have(glyph) {
             continue;

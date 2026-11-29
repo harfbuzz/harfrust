@@ -513,6 +513,8 @@ fn apply_ligature_set<const W: usize>(
     }
 
     let Some(second) = second else {
+        // The walk repeats at every glyph, and ligature offsets may alias.
+        ctx.buffer.spend_steps(set.len());
         return set
             .iter()
             .find_map(|ligature| apply_ligature(ctx, &ligature));
@@ -525,6 +527,7 @@ fn apply_ligature_set<const W: usize>(
             .unsafe_to_concat(Some(ctx.buffer.idx), Some(unsafe_to));
         return None;
     }
+    ctx.buffer.spend_steps(set.len());
     let mut unsafe_to_concat = false;
     for ligature in set.iter() {
         match ligature.components.first() {

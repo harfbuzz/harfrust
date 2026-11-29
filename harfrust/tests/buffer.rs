@@ -489,3 +489,37 @@ fn emptied_buffer_shapes_like_a_fresh_one() {
         ids_and_clusters(fresh.glyph_infos())
     );
 }
+
+#[test]
+fn vowel_constraints_stay_inside_an_emptied_buffer() {
+    let instance = font_instance("text-rendering-tests/NotoSansKannada-Regular.ttf");
+    let mut buffer = Buffer::new();
+    // `set_length(0)` keeps the ZWSP of the first run in storage, right
+    // behind the two items of the second, which get a dotted circle.
+    for run in [
+        "\u{0C95}\u{0C96}\u{200B}",
+        "\u{0C89}\u{0CBE}",
+        "\u{0C95}\u{0C96}",
+    ] {
+        buffer.set_length(0);
+        buffer.push_str(run);
+        buffer.guess_segment_properties();
+        shape_with_instance(&instance, &mut buffer, ShapeOptions::new()).unwrap();
+        assert!(buffer.allocation_successful());
+    }
+    assert_eq!(buffer.len(), 2);
+}
+
+#[test]
+fn vowel_constraints_return_on_a_failed_buffer() {
+    let instance = font_instance("text-rendering-tests/NotoSansKannada-Regular.ttf");
+    let mut buffer = Buffer::new();
+    // An over-limit length fails the buffer, and emptying it does not undo that.
+    assert!(!buffer.set_length(usize::MAX));
+    buffer.set_length(0);
+    buffer.push_str("\u{0C95}\u{0C96}");
+    buffer.guess_segment_properties();
+    // The result does not matter here, only that shaping comes back.
+    let _ = shape_with_instance(&instance, &mut buffer, ShapeOptions::new());
+    assert!(!buffer.allocation_successful());
+}

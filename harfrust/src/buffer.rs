@@ -558,6 +558,9 @@ pub struct Buffer {
     pub(crate) max_len: usize,
     /// Maximum allowed operations.
     pub(crate) max_ops: i32,
+    /// Matching steps charged to `max_ops` and not yet taken; see
+    /// `spend_steps`.
+    pub(crate) paid_steps: isize,
     #[cfg(feature = "tracing")]
     message_callback: Option<Box<MessageCallback>>,
     // This is `Some` while a message callback runs and substitution keeps
@@ -580,6 +583,7 @@ impl Buffer {
             not_found_variation_selector: None,
             max_len: Self::MAX_LEN_DEFAULT,
             max_ops: Self::MAX_OPS_DEFAULT,
+            paid_steps: 0,
             content_type: None,
             direction: Direction::Invalid,
             script: None,
@@ -1243,6 +1247,10 @@ impl Buffer {
     pub(crate) const MAX_OPS_MIN: i32 = 524_288;
     // Shaping more than a billion operations? Let us know!
     pub(crate) const MAX_OPS_DEFAULT: i32 = 0x3FFF_FFFF;
+    // A matching step costs about as much as skipping a glyph.
+    pub(crate) const STEPS_PER_OP: usize = 32;
+    // Operations' worth of matching steps charged at a time.
+    pub(crate) const STEP_OPS: usize = 16;
 
     #[inline]
     pub(crate) fn allocate_var(&mut self, shape: buffer_var_shape) {
@@ -2510,6 +2518,29 @@ impl Buffer {
         self.successful &= self.max_ops >= 0;
     }
 
+    /// Charges `count` matching steps: the subtables, rules or ligatures a
+    /// lookup is about to try at a glyph, or glyphs it matched in a sequence.
+    ///
+    /// A step costs a few nanoseconds, like a skipped glyph, and the same
+    /// 1/32 of a work unit. Unlike skipped runs, short walks are not free:
+    /// lookups nest them, subtables over rules over glyphs, so their lengths
+    /// multiply. Steps are paid for a few units ahead instead, so that most
+    /// calls only subtract.
+    #[inline(always)]
+    pub(crate) fn spend_steps(&mut self, count: usize) {
+        self.paid_steps -= count as isize;
+        if self.paid_steps < 0 {
+            self.pay_steps();
+        }
+    }
+
+    #[inline(never)]
+    fn pay_steps(&mut self) {
+        let ops = self.paid_steps.unsigned_abs() / Self::STEPS_PER_OP + Self::STEP_OPS;
+        self.paid_steps += (ops * Self::STEPS_PER_OP) as isize;
+        self.spend_ops(ops);
+    }
+
     // Called around shape()
     pub(crate) fn enter(&mut self) {
         self.serial = 0;
@@ -2522,6 +2553,7 @@ impl Buffer {
         // The product can exceed 32 bits; clamp it before narrowing.
         let ops = (self.len as u64).saturating_mul(Buffer::MAX_OPS_FACTOR as u64);
         self.max_ops = ops.clamp(Buffer::MAX_OPS_MIN as u64, Buffer::MAX_OPS_DEFAULT as u64) as i32;
+        self.paid_steps = 0;
     }
 
     // Called around shape()
