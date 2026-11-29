@@ -35,10 +35,12 @@ impl Budget {
     // allocation use were below 5% of these allowances, including Gulzar's
     // 3625-subtable lookup. Ceilings also bound padding with unused data.
     pub fn for_table_bytes(bytes: usize) -> Self {
-        Self::new(
-            bytes.saturating_mul(256).clamp(4 << 20, 128 << 20),
-            bytes.saturating_mul(256).clamp(4 << 20, 128 << 20),
-        )
+        let limit = Self::limit_for_table_bytes(bytes);
+        Self::new(limit, limit)
+    }
+
+    pub(crate) fn limit_for_table_bytes(bytes: usize) -> usize {
+        bytes.saturating_mul(256).clamp(4 << 20, 128 << 20)
     }
 
     pub const fn new(work: usize, bytes: usize) -> Self {
