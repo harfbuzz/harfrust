@@ -2,7 +2,7 @@ use wasmi::{Caller, Memory, Store};
 
 use super::{ptr_add, read_u32};
 use crate::wasm::Host;
-use alloc::vec::Vec;
+use alloc::collections::{BTreeMap, BTreeSet};
 
 /// Pages the host takes at a time when it needs room for the module. A block
 /// larger than this gets the pages it needs.
@@ -11,7 +11,6 @@ const ALLOC_PAGES_MIN: u32 = 4;
 /// A block of the guest's memory that the host handed out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Block {
-    offset: u32,
     len: u32,
     free: bool,
 }
@@ -22,10 +21,17 @@ struct Block {
 /// grows, and an offset survives that where a pointer would not. The memory
 /// cannot shrink, so what matters is the room the host has live rather than
 /// what it has ever asked for.
+///
+/// The module decides how many blocks there are, so nothing here looks
+/// through them all: a block is found by its offset, and a free one by its
+/// length.
 #[derive(Default)]
 pub(crate) struct Heap {
-    /// The blocks handed out or freed, in address order.
-    blocks: Vec<Block>,
+    /// The blocks handed out or freed, by offset.
+    blocks: BTreeMap<u32, Block>,
+    /// The length and offset of each free block, so that the smallest one a
+    /// request fits in is the first found.
+    free: BTreeSet<(u32, u32)>,
     /// The next address to hand out, and the end of the pages taken.
     next: u32,
     end: u32,
@@ -34,12 +40,8 @@ pub(crate) struct Heap {
 impl Heap {
     /// Takes a block of `size` bytes within the pages taken so far.
     fn alloc_within(&mut self, size: u32) -> Option<u32> {
-        if let Some(index) = self
-            .blocks
-            .iter()
-            .position(|block| block.free && block.len >= size)
-        {
-            return Some(self.take_free(index, size));
+        if let Some(&(len, offset)) = self.free.range((size, 0)..).next() {
+            return Some(self.take_free(offset, len, size));
         }
         let stop = self.next.checked_add(size)?;
         if stop > self.end {
@@ -71,69 +73,54 @@ impl Heap {
     /// already free: a guest may put its own pointer in one of these
     /// structures, or return the same block twice.
     pub fn free(&mut self, offset: u32) {
-        let Ok(index) = self
-            .blocks
-            .binary_search_by_key(&offset, |block| block.offset)
-        else {
+        let Some(block) = self.blocks.get(&offset).copied() else {
             return;
         };
-        if self.blocks[index].free {
+        if block.free {
             return;
         }
-        self.blocks[index].free = true;
-        self.join(index);
-        if index > 0 {
-            self.join(index - 1);
+        let mut start = offset;
+        let mut len = block.len;
+        // Join the block with its neighbours when they are free and touch.
+        let after = offset.saturating_add(len);
+        if let Some(next) = self.blocks.get(&after).copied().filter(|next| next.free) {
+            self.blocks.remove(&after);
+            self.free.remove(&(next.len, after));
+            len = len.saturating_add(next.len);
         }
+        if let Some((&before, &previous)) = self.blocks.range(..offset).next_back() {
+            if previous.free && before.saturating_add(previous.len) == offset {
+                self.blocks.remove(&offset);
+                self.free.remove(&(previous.len, before));
+                start = before;
+                len = len.saturating_add(previous.len);
+            }
+        }
+        self.blocks.insert(start, Block { len, free: true });
+        self.free.insert((len, start));
     }
 
-    /// Takes the start of the free block at `index`, leaving whatever is left
-    /// of it free.
-    fn take_free(&mut self, index: usize, size: u32) -> u32 {
-        let block = self.blocks[index];
-        self.blocks[index] = Block {
-            offset: block.offset,
-            len: size,
-            free: false,
-        };
-        if let Some(rest) = block.len.checked_sub(size).filter(|rest| *rest > 0) {
+    /// Takes the start of the free block of `len` bytes at `offset`, leaving
+    /// whatever is left of it free.
+    fn take_free(&mut self, offset: u32, len: u32, size: u32) -> u32 {
+        self.free.remove(&(len, offset));
+        self.place(offset, size);
+        if let Some(rest) = len.checked_sub(size).filter(|rest| *rest > 0) {
             self.blocks.insert(
-                index + 1,
+                offset + size,
                 Block {
-                    offset: block.offset + size,
                     len: rest,
                     free: true,
                 },
             );
+            self.free.insert((rest, offset + size));
         }
-        block.offset
-    }
-
-    /// Joins the block at `index` with the one after it when both are free and
-    /// touch.
-    fn join(&mut self, index: usize) {
-        let Some(next) = self.blocks.get(index + 1) else {
-            return;
-        };
-        let block = self.blocks[index];
-        if !block.free || !next.free || block.offset.saturating_add(block.len) != next.offset {
-            return;
-        }
-        self.blocks[index].len = block.len.saturating_add(next.len);
-        self.blocks.remove(index + 1);
+        offset
     }
 
     /// Records a block of `len` bytes at `offset`.
     fn place(&mut self, offset: u32, len: u32) {
-        let at = self.blocks.partition_point(|block| block.offset < offset);
-        self.blocks.insert(
-            at,
-            Block {
-                offset,
-                len,
-                free: false,
-            },
-        );
+        self.blocks.insert(offset, Block { len, free: false });
     }
 }
 
@@ -222,6 +209,7 @@ fn align_up(value: u32, align: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::{Block, Heap, ALLOC_PAGES_MIN};
+    use alloc::vec::Vec;
 
     /// A heap with four pages taken, as the first allocation leaves it.
     fn heap() -> Heap {
@@ -268,9 +256,8 @@ mod tests {
         // One block of 192 bytes now, which no single block held before.
         assert_eq!(heap.alloc_within(192), Some(first));
         assert_eq!(
-            heap.blocks[1],
+            heap.blocks[&first],
             Block {
-                offset: first,
                 len: 192,
                 free: false,
             }
@@ -285,9 +272,8 @@ mod tests {
         assert_eq!(heap.alloc_within(64), Some(first));
         assert_eq!(heap.alloc_within(64), Some(first + 64));
         assert_eq!(
-            heap.blocks[1],
+            heap.blocks[&first],
             Block {
-                offset: first,
                 len: 64,
                 free: false,
             }
@@ -303,5 +289,46 @@ mod tests {
         // block's remains goes after both rather than into either.
         heap.free(first);
         assert_eq!(heap.alloc_within(128), Some(second + 64));
+    }
+
+    #[test]
+    fn the_smallest_free_block_that_fits_is_taken() {
+        let mut heap = heap();
+        let large = heap.alloc_within(128).unwrap();
+        // A block in use after each, so that they do not join the room left.
+        assert_eq!(heap.alloc_within(64), Some(large + 128));
+        let small = heap.alloc_within(64).unwrap();
+        assert_eq!(heap.alloc_within(64), Some(small + 64));
+        heap.free(large);
+        heap.free(small);
+        // The larger block comes first in the memory and is left whole.
+        assert_eq!(heap.alloc_within(64), Some(small));
+        assert_eq!(heap.alloc_within(128), Some(large));
+        assert!(heap.free.is_empty());
+    }
+
+    #[test]
+    fn free_blocks_are_found_among_many_kept() {
+        let mut heap = heap();
+        let blocks: Vec<u32> = (0..1024).map(|_| heap.alloc_within(64).unwrap()).collect();
+        // Every other block is freed, so none of them touch.
+        for block in blocks.iter().step_by(2) {
+            heap.free(*block);
+        }
+        assert_eq!(heap.free.len(), 512);
+        // Nothing free holds 128 bytes, and every free block holds 64.
+        let after = heap.alloc_within(128).unwrap();
+        assert!(after > blocks[1023]);
+        for block in blocks.iter().step_by(2) {
+            assert_eq!(heap.alloc_within(64), Some(*block));
+        }
+        assert!(heap.free.is_empty());
+        // With all of them freed, one block is left.
+        heap.free(after);
+        for block in &blocks {
+            heap.free(*block);
+        }
+        assert_eq!(heap.free.len(), 1);
+        assert_eq!(heap.alloc_within(1024 * 64 + 128), Some(blocks[0]));
     }
 }
