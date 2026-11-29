@@ -773,6 +773,9 @@ pub(crate) fn language_from_rust(language: Option<&Language>) -> hr_language_t {
 
 /// Interns a language from a BCP 47 tag.
 ///
+/// As in HarfBuzz, at most 63 bytes of a tag given with a length are kept. A
+/// NUL-terminated tag is cut at 255 bytes.
+///
 /// The returned value lives for the lifetime of the process and must not be
 /// freed.
 ///
@@ -781,33 +784,25 @@ pub(crate) fn language_from_rust(language: Option<&Language>) -> hr_language_t {
 /// See [`str_from_raw`].
 #[no_mangle]
 pub unsafe extern "C" fn hr_language_from_string(str_: *const c_char, len: c_int) -> hr_language_t {
-    // SAFETY: `str_from_raw` is handed this function's own `str_` and `len`,
-    // under the contract this function takes from it. The string is used only
-    // until this returns.
-    let Some(s) = (unsafe { str_from_raw(str_, len) }) else {
+    if str_.is_null() {
         return core::ptr::null();
-    };
-    Language::new(canonical_language(s))
-        .as_ref()
-        .map_or(core::ptr::null(), intern_language)
-}
-
-/// A language tag as HarfBuzz keeps it: lower-cased, with underscores read as
-/// subtag separators, and ending at the first character that can be neither.
-///
-/// This is what drops the codeset and modifier a locale carries, so that
-/// "en_US.utf8" and "en-us" are the same language.
-fn canonical_language(tag: &str) -> String {
-    let mut out = String::with_capacity(tag.len());
-    for byte in tag.bytes() {
+    }
+    let limit = if len < 0 { 255 } else { len.min(63) as usize };
+    let mut tag = String::new();
+    for i in 0..limit {
+        // SAFETY: A counted input has at least `limit` bytes. For a C
+        // string the first NUL stops the loop before the next read.
+        let byte = unsafe { *str_.add(i) } as u8;
         match byte {
-            b'a'..=b'z' | b'0'..=b'9' => out.push(byte as char),
-            b'A'..=b'Z' => out.push(byte.to_ascii_lowercase() as char),
-            b'-' | b'_' => out.push('-'),
+            b'a'..=b'z' | b'0'..=b'9' => tag.push(byte as char),
+            b'A'..=b'Z' => tag.push(byte.to_ascii_lowercase() as char),
+            b'-' | b'_' => tag.push('-'),
             _ => break,
         }
     }
-    out
+    Language::new(tag)
+        .as_ref()
+        .map_or(core::ptr::null(), intern_language)
 }
 
 /// Returns a language's tag as a NUL-terminated string, or `NULL` when the

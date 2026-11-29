@@ -1778,6 +1778,12 @@ pub unsafe extern "C" fn hr_buffer_serialize_glyphs(
         unsafe { write_out(buf_consumed, len) };
     };
     write_consumed(0);
+    // The destination is terminated whatever comes next, as HarfBuzz has it:
+    // a caller reading it as a string finds an empty one when nothing is
+    // serialized, including for a format that is not supported.
+    // SAFETY: `buf` points to `buf_size` writable bytes by this function's
+    // contract, which is what `write_c_string` needs.
+    unsafe { write_c_string("", buf, buf_size) };
 
     if format != HR_BUFFER_SERIALIZE_FORMAT_TEXT {
         return 0;
@@ -1797,11 +1803,8 @@ pub unsafe extern "C" fn hr_buffer_serialize_glyphs(
     let infos = buffer.buffer.glyph_infos();
     let start = (start as usize).min(infos.len());
     let end = (end as usize).clamp(start, infos.len());
-    // Nothing to write, but the destination is still terminated.
+    // Nothing to write, and the destination is already terminated.
     if start == end {
-        // SAFETY: `buf` points to `buf_size` writable bytes by this function's
-        // contract, which is what `write_c_string` needs.
-        unsafe { write_c_string("", buf, buf_size) };
         return 0;
     }
 
