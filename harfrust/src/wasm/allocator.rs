@@ -279,6 +279,41 @@ mod tests {
     }
 
     #[test]
+    fn neighbours_across_a_gap_are_not_joined() {
+        let mut heap = heap();
+        let before_gap = heap.alloc_within(size(64)).unwrap();
+        // A page the guest took for itself lies between the two regions the
+        // host took, so the blocks either side of it do not touch.
+        let after_gap = heap
+            .grow(65536 + 4 * 65536 + 65536, ALLOC_PAGES_MIN, size(64))
+            .unwrap();
+        // The free block before the gap is not the neighbour of the one after
+        // it, and there is no block after that one to join with either.
+        heap.free(before_gap);
+        assert_eq!(heap.free.len(), 1);
+        heap.free(after_gap);
+        // Two free blocks rather than one of 128 bytes.
+        assert_eq!(heap.free.len(), 2);
+        assert_eq!(
+            heap.blocks[&before_gap],
+            Block {
+                len: 64,
+                free: true,
+            }
+        );
+        assert_eq!(
+            heap.blocks[&after_gap],
+            Block {
+                len: 64,
+                free: true,
+            }
+        );
+        // Neither free block holds 128 bytes, so the room after them is used.
+        assert_eq!(heap.alloc_within(size(128)), Some(after_gap + 64));
+        assert_eq!(heap.free.len(), 2);
+    }
+
+    #[test]
     fn a_free_block_is_split_and_the_rest_kept() {
         let mut heap = heap();
         let first = heap.alloc_within(size(128)).unwrap();
