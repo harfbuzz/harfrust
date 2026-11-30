@@ -3,6 +3,7 @@ use wasmi::{Caller, Memory, Store};
 use super::{ptr_add, read_u32};
 use crate::wasm::Host;
 use alloc::collections::{BTreeMap, BTreeSet};
+use core::num::NonZeroU32;
 
 /// Pages the host takes at a time when it needs room for the module. A block
 /// larger than this gets the pages it needs.
@@ -39,31 +40,31 @@ pub(crate) struct Heap {
 
 impl Heap {
     /// Takes a block of `size` bytes within the pages taken so far.
-    fn alloc_within(&mut self, size: u32) -> Option<u32> {
-        if let Some(&(len, offset)) = self.free.range((size, 0)..).next() {
+    fn alloc_within(&mut self, size: NonZeroU32) -> Option<u32> {
+        if let Some(&(len, offset)) = self.free.range((size.get(), 0)..).next() {
             return Some(self.take_free(offset, len, size));
         }
-        let stop = self.next.checked_add(size)?;
+        let stop = self.next.checked_add(size.get())?;
         if stop > self.end {
             return None;
         }
         let offset = self.next;
         self.next = stop;
-        self.place(offset, size);
+        self.place(offset, size.get());
         Some(offset)
     }
 
     /// Takes `pages` pages from `start`, placing a block of `size` bytes at
     /// the beginning and leaving the rest for later requests.
-    fn grow(&mut self, start: u32, pages: u32, size: u32) -> Option<u32> {
+    fn grow(&mut self, start: u32, pages: u32, size: NonZeroU32) -> Option<u32> {
         let end = start.checked_add(pages.checked_mul(65536)?)?;
-        let stop = start.checked_add(size)?;
+        let stop = start.checked_add(size.get())?;
         if stop > end {
             return None;
         }
         self.next = stop;
         self.end = end;
-        self.place(start, size);
+        self.place(start, size.get());
         Some(start)
     }
 
@@ -102,7 +103,12 @@ impl Heap {
 
     /// Takes the start of the free block of `len` bytes at `offset`, leaving
     /// whatever is left of it free.
-    fn take_free(&mut self, offset: u32, len: u32, size: u32) -> u32 {
+    ///
+    /// The size is not zero, so the rest of the block, if any, starts after
+    /// the block taken: a block of no bytes would leave it at the same offset,
+    /// where it would overwrite the record of the block just placed.
+    fn take_free(&mut self, offset: u32, len: u32, size: NonZeroU32) -> u32 {
+        let size = size.get();
         self.free.remove(&(len, offset));
         self.place(offset, size);
         if let Some(rest) = len.checked_sub(size).filter(|rest| *rest > 0) {
@@ -135,7 +141,9 @@ fn alloc_in<'a, 'b: 'a, 'c: 'a>(
     size: u32,
     align: u32,
 ) -> Option<u32> {
-    let size = align_up(size.max(1), align)?;
+    // A block is at least one byte, since `align_up` rounds up to an
+    // alignment of at least 8.
+    let size = NonZeroU32::new(align_up(size.max(1), align)?)?;
     if let Some(offset) = ctx.as_context_mut().data_mut().heap.alloc_within(size) {
         return Some(offset);
     }
@@ -143,7 +151,7 @@ fn alloc_in<'a, 'b: 'a, 'c: 'a>(
     // The memory's size is a whole number of pages, which is aligned enough
     // for any block.
     let start = u32::try_from(memory.data_size(&ctx)).ok()?;
-    let needed = size.div_ceil(65536);
+    let needed = size.get().div_ceil(65536);
     let wanted = needed.max(ALLOC_PAGES_MIN);
     // A module with little room left may only grow by what the block needs.
     let pages = match memory.grow(&mut ctx, u64::from(wanted)) {
@@ -210,51 +218,57 @@ fn align_up(value: u32, align: u32) -> Option<u32> {
 mod tests {
     use super::{Block, Heap, ALLOC_PAGES_MIN};
     use alloc::vec::Vec;
+    use core::num::NonZeroU32;
+
+    /// The size of a block, which the heap never takes as zero.
+    fn size(len: u32) -> NonZeroU32 {
+        NonZeroU32::new(len).unwrap()
+    }
 
     /// A heap with four pages taken, as the first allocation leaves it.
     fn heap() -> Heap {
         let mut heap = Heap::default();
-        assert_eq!(heap.grow(65536, ALLOC_PAGES_MIN, 32), Some(65536));
+        assert_eq!(heap.grow(65536, ALLOC_PAGES_MIN, size(32)), Some(65536));
         heap
     }
 
     #[test]
     fn blocks_are_taken_from_the_pages_grown() {
         let mut heap = heap();
-        assert_eq!(heap.alloc_within(64), Some(65568));
-        assert_eq!(heap.alloc_within(64), Some(65632));
+        assert_eq!(heap.alloc_within(size(64)), Some(65568));
+        assert_eq!(heap.alloc_within(size(64)), Some(65632));
         // Four pages, less the 32 bytes the growth placed first.
-        assert_eq!(heap.alloc_within(4 * 65536), None);
-        assert_eq!(heap.alloc_within(4 * 65536 - 32 - 128), Some(65696));
+        assert_eq!(heap.alloc_within(size(4 * 65536)), None);
+        assert_eq!(heap.alloc_within(size(4 * 65536 - 32 - 128)), Some(65696));
     }
 
     #[test]
     fn a_freed_block_is_used_again() {
         let mut heap = heap();
-        let first = heap.alloc_within(64).unwrap();
-        let second = heap.alloc_within(64).unwrap();
+        let first = heap.alloc_within(size(64)).unwrap();
+        let second = heap.alloc_within(size(64)).unwrap();
         heap.free(second);
         // Freeing the same block twice is ignored, as are offsets the host
         // never handed out.
         heap.free(second);
         heap.free(0);
         heap.free(first - 8);
-        assert_eq!(heap.alloc_within(64), Some(second));
+        assert_eq!(heap.alloc_within(size(64)), Some(second));
         // The block is in use again, so the next request goes after it.
-        assert_eq!(heap.alloc_within(64), Some(second + 64));
+        assert_eq!(heap.alloc_within(size(64)), Some(second + 64));
     }
 
     #[test]
     fn neighbours_join_when_freed() {
         let mut heap = heap();
-        let first = heap.alloc_within(64).unwrap();
-        let second = heap.alloc_within(64).unwrap();
-        let third = heap.alloc_within(64).unwrap();
+        let first = heap.alloc_within(size(64)).unwrap();
+        let second = heap.alloc_within(size(64)).unwrap();
+        let third = heap.alloc_within(size(64)).unwrap();
         heap.free(second);
         heap.free(first);
         heap.free(third);
         // One block of 192 bytes now, which no single block held before.
-        assert_eq!(heap.alloc_within(192), Some(first));
+        assert_eq!(heap.alloc_within(size(192)), Some(first));
         assert_eq!(
             heap.blocks[&first],
             Block {
@@ -267,10 +281,10 @@ mod tests {
     #[test]
     fn a_free_block_is_split_and_the_rest_kept() {
         let mut heap = heap();
-        let first = heap.alloc_within(128).unwrap();
+        let first = heap.alloc_within(size(128)).unwrap();
         heap.free(first);
-        assert_eq!(heap.alloc_within(64), Some(first));
-        assert_eq!(heap.alloc_within(64), Some(first + 64));
+        assert_eq!(heap.alloc_within(size(64)), Some(first));
+        assert_eq!(heap.alloc_within(size(64)), Some(first + 64));
         assert_eq!(
             heap.blocks[&first],
             Block {
@@ -283,44 +297,46 @@ mod tests {
     #[test]
     fn a_block_is_not_taken_from_the_middle_of_another() {
         let mut heap = heap();
-        let first = heap.alloc_within(64).unwrap();
-        let second = heap.alloc_within(64).unwrap();
+        let first = heap.alloc_within(size(64)).unwrap();
+        let second = heap.alloc_within(size(64)).unwrap();
         // The second block is not free, so a request larger than the first
         // block's remains goes after both rather than into either.
         heap.free(first);
-        assert_eq!(heap.alloc_within(128), Some(second + 64));
+        assert_eq!(heap.alloc_within(size(128)), Some(second + 64));
     }
 
     #[test]
     fn the_smallest_free_block_that_fits_is_taken() {
         let mut heap = heap();
-        let large = heap.alloc_within(128).unwrap();
+        let large = heap.alloc_within(size(128)).unwrap();
         // A block in use after each, so that they do not join the room left.
-        assert_eq!(heap.alloc_within(64), Some(large + 128));
-        let small = heap.alloc_within(64).unwrap();
-        assert_eq!(heap.alloc_within(64), Some(small + 64));
+        assert_eq!(heap.alloc_within(size(64)), Some(large + 128));
+        let small = heap.alloc_within(size(64)).unwrap();
+        assert_eq!(heap.alloc_within(size(64)), Some(small + 64));
         heap.free(large);
         heap.free(small);
         // The larger block comes first in the memory and is left whole.
-        assert_eq!(heap.alloc_within(64), Some(small));
-        assert_eq!(heap.alloc_within(128), Some(large));
+        assert_eq!(heap.alloc_within(size(64)), Some(small));
+        assert_eq!(heap.alloc_within(size(128)), Some(large));
         assert!(heap.free.is_empty());
     }
 
     #[test]
     fn free_blocks_are_found_among_many_kept() {
         let mut heap = heap();
-        let blocks: Vec<u32> = (0..1024).map(|_| heap.alloc_within(64).unwrap()).collect();
+        let blocks: Vec<u32> = (0..1024)
+            .map(|_| heap.alloc_within(size(64)).unwrap())
+            .collect();
         // Every other block is freed, so none of them touch.
         for block in blocks.iter().step_by(2) {
             heap.free(*block);
         }
         assert_eq!(heap.free.len(), 512);
         // Nothing free holds 128 bytes, and every free block holds 64.
-        let after = heap.alloc_within(128).unwrap();
+        let after = heap.alloc_within(size(128)).unwrap();
         assert!(after > blocks[1023]);
         for block in blocks.iter().step_by(2) {
-            assert_eq!(heap.alloc_within(64), Some(*block));
+            assert_eq!(heap.alloc_within(size(64)), Some(*block));
         }
         assert!(heap.free.is_empty());
         // With all of them freed, one block is left.
@@ -329,6 +345,6 @@ mod tests {
             heap.free(*block);
         }
         assert_eq!(heap.free.len(), 1);
-        assert_eq!(heap.alloc_within(1024 * 64 + 128), Some(blocks[0]));
+        assert_eq!(heap.alloc_within(size(1024 * 64 + 128)), Some(blocks[0]));
     }
 }
