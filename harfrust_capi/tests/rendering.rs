@@ -640,7 +640,7 @@ mod painting {
                 ),
                 0
             );
-            assert_eq!(seen, 0.0);
+            assert_eq!(seen.classify(), core::num::FpCategory::Zero);
             hr_paint_funcs_destroy(funcs);
         }
     }
@@ -1404,6 +1404,90 @@ mod painting {
                 assert!(bytes.starts_with(if glyph == 5 { b"<svg" } else { b"\x89PNG" }));
                 hr_blob_destroy(s.image);
             }
+        }
+    }
+
+    /// A face to take tables from, and the `sbix` to answer with in place of
+    /// its own.
+    struct OtherStrikes {
+        face: *mut hr_face_t,
+        sbix: Vec<u8>,
+    }
+    unsafe extern "C" fn table_with_other_strikes(
+        _: *mut hr_face_t,
+        tag: u32,
+        data: *mut c_void,
+    ) -> *mut hr_blob_t {
+        unsafe {
+            let other = &*data.cast::<OtherStrikes>();
+            if tag == u32::from_be_bytes(*b"sbix") {
+                hr_blob_create(
+                    other.sbix.as_ptr().cast(),
+                    other.sbix.len() as u32,
+                    HR_MEMORY_MODE_READONLY,
+                    ptr::null_mut(),
+                    None,
+                )
+            } else {
+                hr_face_reference_table(other.face, tag)
+            }
+        }
+    }
+
+    /// As in HarfBuzz, the strike chosen for the font's size answers for
+    /// every glyph. Looking through the other strikes for a glyph it lacks
+    /// would let a font with many strikes make every paint walk all of them.
+    #[test]
+    fn a_bitmap_the_chosen_strike_lacks_is_not_taken_from_another() {
+        unsafe {
+            let original = font();
+            let face = hr_font_get_face(original);
+            // The fixture's one strike, of 16 ppem, followed by a strike of
+            // 32 ppem that has no glyphs.
+            let blob = hr_face_reference_table(face, u32::from_be_bytes(*b"sbix"));
+            let mut len = 0;
+            let bytes = hr_blob_get_data(blob, &raw mut len);
+            let bytes = std::slice::from_raw_parts(bytes.cast::<u8>(), len as usize);
+            assert_eq!(bytes[4..12], [0, 0, 0, 1, 0, 0, 0, 12]);
+            let strike = &bytes[12..];
+            assert_eq!(strike[..2], 16u16.to_be_bytes());
+            let mut sbix = bytes[..4].to_vec();
+            sbix.extend_from_slice(&2u32.to_be_bytes());
+            sbix.extend_from_slice(&16u32.to_be_bytes());
+            sbix.extend_from_slice(&(16 + strike.len() as u32).to_be_bytes());
+            sbix.extend_from_slice(strike);
+            sbix.extend_from_slice(&[0, 32, 0, 72]);
+            let offsets = hr_face_get_glyph_count(face) + 1;
+            for _ in 0..offsets {
+                sbix.extend_from_slice(&(4 + 4 * offsets).to_be_bytes());
+            }
+            hr_blob_destroy(blob);
+            let other = OtherStrikes { face, sbix };
+            let face = hr_face_create_for_tables(
+                Some(table_with_other_strikes),
+                (&raw const other).cast_mut().cast(),
+                None,
+            );
+            let font = hr_font_create(face);
+            hr_face_destroy(face);
+            let funcs = funcs();
+            // The smallest strike that is large enough is chosen, or else the
+            // largest, as it is for a font with no size.
+            for (ppem, painted) in [(8, 1), (16, 1), (17, 0), (32, 0), (64, 0), (0, 0)] {
+                hr_font_set_ppem(font, ppem, ppem);
+                let mut s = Paint::default();
+                let data = ptr::from_mut(&mut s).cast();
+                assert_eq!(
+                    hr_font_paint_glyph_or_fail(font, 6, funcs, data, 0, 0),
+                    painted,
+                    "at {ppem} ppem"
+                );
+                assert_eq!(s.image.is_null(), painted == 0);
+                hr_blob_destroy(s.image);
+            }
+            hr_paint_funcs_destroy(funcs);
+            hr_font_destroy(font);
+            hr_font_destroy(original);
         }
     }
 
