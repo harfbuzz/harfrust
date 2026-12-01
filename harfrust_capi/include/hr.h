@@ -3459,6 +3459,8 @@ hr_direction_t hr_script_get_horizontal_direction(hr_script_t script);
 /**
  * Interns a language from a BCP 47 tag.
  *
+ * At most 255 bytes of the tag are used.
+ *
  * The returned value lives for the lifetime of the process and must not be
  * freed.
  *
