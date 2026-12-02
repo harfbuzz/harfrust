@@ -8,6 +8,7 @@ use read_fonts::{
     tables::name::{Name, NameRecord},
     FontData, Offset, TableProvider,
 };
+use std::borrow::Cow;
 
 #[path = "ot_name_languages.rs"]
 mod languages;
@@ -44,7 +45,7 @@ pub const HR_OT_NAME_ID_DARK_BACKGROUND: hr_ot_name_id_predefined_t = 24;
 pub const HR_OT_NAME_ID_VARIATIONS_PS_PREFIX: hr_ot_name_id_predefined_t = 25;
 pub const HR_OT_NAME_ID_INVALID: hr_ot_name_id_predefined_t = 0xFFFF;
 
-fn platform_language<'a>(ltag: &'a [u8], record: &NameRecord) -> Option<&'a str> {
+fn platform_language(ltag: &[u8], record: &NameRecord) -> Option<Cow<'static, str>> {
     let code = record.language_id();
     let map = match record.platform_id() {
         3 => languages::MS_LANGUAGES,
@@ -59,13 +60,15 @@ fn platform_language<'a>(ltag: &'a [u8], record: &NameRecord) -> Option<&'a str>
             // Read the same prefix as hr_language_from_string.
             let len =
                 (data.read_at::<u16>(14 + code as usize * 4).ok()? as usize).min(MAX_LANGUAGE_LEN);
-            return core::str::from_utf8(data.as_bytes().get(start..start + len)?).ok();
+            let tag = core::str::from_utf8(data.as_bytes().get(start..start + len)?).ok()?;
+            return Some(Cow::Owned(tag.to_ascii_lowercase()));
         }
         _ => return None,
     };
+    // Static platform language tables are already lowercase.
     map.binary_search_by_key(&code, |entry| entry.0)
         .ok()
-        .map(|index| map[index].1)
+        .map(|index| Cow::Borrowed(map[index].1))
 }
 
 fn score(record: &NameRecord) -> Option<u8> {
@@ -96,7 +99,7 @@ pub(crate) struct NameIndex(Box<[NameEntry]>);
 struct NameEntry {
     name_id: u16,
     /// The record's BCP 47 language, in ASCII lowercase.
-    language: Box<str>,
+    language: Cow<'static, str>,
     score: u8,
     /// The record's position in the table.
     index: u16,
@@ -113,13 +116,16 @@ impl NameIndex {
                 let language = platform_language(ltag, record)?;
                 Some(NameEntry {
                     name_id: record.name_id().to_u16(),
-                    language: language.to_ascii_lowercase().into(),
+                    language,
                     score,
                     index,
                 })
             })
             .collect();
         entries.sort_unstable();
+        // Keep only the best (lowest score, earliest index) record for each
+        // (name_id, language) pair, matching HarfBuzz's name accelerator.
+        entries.dedup_by(|a, b| a.name_id == b.name_id && a.language == b.language);
         Self(entries.into_boxed_slice())
     }
 
@@ -141,7 +147,11 @@ impl NameIndex {
         requested: &str,
     ) -> Option<(u8, &'a [u8])> {
         let name_id = u16::try_from(name_id).ok()?;
-        let requested = requested.to_ascii_lowercase();
+        let requested = if requested.bytes().any(|b| b.is_ascii_uppercase()) {
+            Cow::Owned(requested.to_ascii_lowercase())
+        } else {
+            Cow::Borrowed(requested)
+        };
         // Prefer an exact language, then the best encoding, then record order.
         // Failing an exact language, any parent of the requested one will do.
         let entry = self.find(name_id, &requested).or_else(|| {
