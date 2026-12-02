@@ -55,8 +55,11 @@ impl Drop for FontData {
 /// are ever reordered.
 struct PreparedFont {
     // Safety invariant: when `Some`, this borrows only from the `Font` that
-    // `instance` owns, and that `Font` is neither mutated nor released until
-    // this is `None` again.
+    // `instance` owns, that `Font` is neither mutated nor released until this
+    // is `None` again, and `funcs` stays `None` (callers that need callbacks
+    // attach them to a per-call clone). Every other field of `ShaperFont` is
+    // asserted `Send + Sync` at compile time in `harfrust::shaper_font`, so
+    // the shared view may be read from several threads at once.
     shaper: Option<ShaperFont<'static, 'static>>,
     /// Never cloned: the `Arc` is here for what it does not claim. A `Box`
     /// asserts unique access to its allocation each time it is moved or

@@ -110,6 +110,10 @@ const _: () = {
     const fn shared_between_threads<T: Send + Sync>() {}
 
     // A face and its fonts are shaped with from several threads at once.
+    // `PreparedFont` also shares one `harfrust::ShaperFont` with `funcs: None`;
+    // `ShaperFont` itself is not `Sync` because `FontFuncs` has no `Sync`
+    // bound, so its remaining fields are checked `Send + Sync` exhaustively in
+    // `harfrust::shaper_font`.
     shared_between_threads::<harfrust::font::Font>();
     // The plans in a face's cache are read by every thread shaping through it.
     shared_between_threads::<harfrust::ShapePlan>();
