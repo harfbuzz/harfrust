@@ -146,15 +146,11 @@ impl NameIndex {
         name_id: hr_ot_name_id_t,
         requested: &str,
     ) -> Option<(u8, &'a [u8])> {
+        debug_assert!(!requested.bytes().any(|b| b.is_ascii_uppercase()));
         let name_id = u16::try_from(name_id).ok()?;
-        let requested = if requested.bytes().any(|b| b.is_ascii_uppercase()) {
-            Cow::Owned(requested.to_ascii_lowercase())
-        } else {
-            Cow::Borrowed(requested)
-        };
         // Prefer an exact language, then the best encoding, then record order.
         // Failing an exact language, any parent of the requested one will do.
-        let entry = self.find(name_id, &requested).or_else(|| {
+        let entry = self.find(name_id, requested).or_else(|| {
             requested
                 .match_indices('-')
                 .filter_map(|(end, _)| self.find(name_id, &requested[..end]))
