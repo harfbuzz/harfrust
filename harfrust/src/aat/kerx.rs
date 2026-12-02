@@ -743,7 +743,7 @@ impl Driver4<'_> {
             c.buffer.cur_pos_mut()?.set_attach_chain(0);
             return Some(());
         };
-        match (self.ankr_table.as_ref(), &aat.actions) {
+        let offsets = match (self.ankr_table.as_ref(), &aat.actions) {
             (Some(ankr_table), Subtable4Actions::AnchorPoints(ankr_data)) => {
                 let action_idx = entry.action_index() as usize * 2;
                 let mark_action_idx = ankr_data.get(action_idx)?.get() as usize;
@@ -771,9 +771,7 @@ impl Driver4<'_> {
                 let y_offset = c
                     .scale_y(i32::from(mark_anchor.1))
                     .saturating_sub(c.scale_y(i32::from(curr_anchor.1)));
-                let pos = c.buffer.cur_pos_mut()?;
-                pos.x_offset = x_offset;
-                pos.y_offset = y_offset;
+                Some((x_offset, y_offset))
             }
             (_, Subtable4Actions::ControlPointCoords(coords)) => {
                 let action_idx = entry.action_index() as usize * 4;
@@ -783,24 +781,26 @@ impl Driver4<'_> {
                 let curr_y = coords.get(action_idx + 3)?.get() as i32;
                 let x_offset = c.scale_x(mark_x).saturating_sub(c.scale_x(curr_x));
                 let y_offset = c.scale_y(mark_y).saturating_sub(c.scale_y(curr_y));
-                let pos = c.buffer.cur_pos_mut()?;
-                pos.x_offset = x_offset;
-                pos.y_offset = y_offset;
+                Some((x_offset, y_offset))
             }
             (_, Subtable4Actions::ControlPoints(_)) => return Some(()),
-            _ => {}
-        }
+            _ => None,
+        };
 
         let base_offset = cross_offset(c.buffer, self.mark, c.buffer_is_reversed)?;
         let horizontal = c.buffer.direction.is_horizontal();
         let pos = c.buffer.cur_pos_mut()?;
+        if let Some((x_offset, y_offset)) = offsets {
+            pos.x_offset = x_offset;
+            pos.y_offset = y_offset;
+        }
         if horizontal {
             pos.y_offset = pos.y_offset.saturating_add(base_offset);
         } else {
             pos.x_offset = pos.x_offset.saturating_add(base_offset);
         }
         pos.set_attach_type(attach_type::MARK);
-        c.buffer.cur_pos_mut()?.set_attach_chain(attach_chain);
+        pos.set_attach_chain(attach_chain);
         c.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_HAS_GPOS_ATTACHMENT;
         Some(())
     }
