@@ -876,35 +876,56 @@ pub unsafe extern "C" fn hr_face_collect_unicodes(face: *mut hr_face_t, out: *mu
     };
     // A format 13 group maps an entire range to one glyph. Insert ranges
     // directly, both to bound malformed glyph IDs and to avoid iterating
-    // over a million characters in a last-resort font.
+    // over a million characters in a last-resort font. Groups must be sorted
+    // and disjoint; insert only what lies past the furthest end so far,
+    // without allocating and so overlapping groups cannot repeat work.
     if let CmapSubtable::Format13(table) = subtable {
-        // Groups are meant to be sorted and disjoint, but nothing enforces
-        // that. Sort the accepted ranges and insert only what the earlier
-        // ones did not already cover, so that a malformed table whose groups
-        // overlap cannot insert the same range once per group.
-        let mut ranges: Vec<(u32, u32)> = table
-            .groups()
-            .iter()
-            .filter_map(|group| {
-                let first = group.start_char_code();
-                let last = group.end_char_code().min(0x0010_FFFF);
-                let glyph = group.glyph_id();
-                (first <= last && glyph != 0 && glyph < font.num_glyphs()).then_some((first, last))
-            })
-            .collect();
-        ranges.sort_unstable();
-        let mut next = 0;
-        for (first, last) in ranges {
-            let first = first.max(next);
+        let glyph_count = font.num_glyphs();
+        let mut next = 0u32;
+        for group in table.groups() {
+            let glyph = group.glyph_id();
+            if glyph == 0 || glyph >= glyph_count {
+                continue;
+            }
+            let first = group.start_char_code().max(next);
+            let last = group.end_char_code().min(0x0010_FFFF);
             if first <= last {
                 out.values.insert_range(first..=last);
                 next = last + 1;
+                if next > 0x0010_FFFF {
+                    break;
+                }
+            }
+        }
+    } else if let CmapSubtable::Format12(table) = subtable {
+        // A format 12 group maps a range to consecutive glyphs, and costs no
+        // more to make a million characters wide than a format 13 one does.
+        // Insert each group as a range too, cut down to what iterating the
+        // subtable up to U+10FFFF would yield for it.
+        let glyph_count = u64::from(font.num_glyphs());
+        let mut next = 0;
+        for group in table.groups() {
+            let start = u64::from(group.start_char_code());
+            let glyph = u64::from(group.start_glyph_id());
+            // Exclusive: the group stops at its last glyph and at U+10FFFF.
+            let end = (start + glyph_count.saturating_sub(glyph))
+                .min(u64::from(group.end_char_code()) + 1)
+                .min(0x0011_0000);
+            // Only the first character of a group can map to glyph zero. A
+            // group that overlaps or precedes an earlier one adds only what
+            // lies past the furthest end so far.
+            let first = (start + u64::from(glyph == 0)).max(next);
+            if first < end {
+                out.values.insert_range(first as u32..=(end - 1) as u32);
+                next = end;
+                if next >= 0x0011_0000 {
+                    break;
+                }
             }
         }
     } else {
         let limits = CmapIterLimits {
-            // The iterator's character limit is exclusive.
-            max_char: 0x0011_0000,
+            max_char: 0x0010_FFFF,
             glyph_count: font.num_glyphs(),
         };
         let is_format4 = matches!(subtable, CmapSubtable::Format4(_));

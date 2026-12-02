@@ -6636,6 +6636,45 @@ fn unicode_collection_steps_over_overlapping_format13_groups() {
 }
 
 #[test]
+fn unicode_collection_inserts_format12_groups_as_ranges() {
+    // Glyph zero, the glyph count, overlap, disorder and U+10FFFF all trim a
+    // group, as they do when the subtable is iterated.
+    let groups = [
+        // U+0021..=U+0029: glyph zero is unmapped.
+        (0x20, 0x29, 0),
+        // U+002A..=U+0030: the rest was added by the group before.
+        (0x25, 0x30, 1),
+        // U+0050..=U+0053: glyphs 60 to 63.
+        (0x50, 0x90, 60),
+        // Nothing: its glyphs run out at U+004E, below the group before.
+        (0x10, 0x60, 1),
+        // U+10FFF0..=U+10FFFF.
+        (0x0010_FFF0, u32::MAX, 1),
+    ];
+    // Format 12 has the layout of format 13, with the glyphs of a group
+    // counting up from the one given.
+    let mut cmap = format13_cmap(&groups);
+    cmap[12..14].copy_from_slice(&12u16.to_be_bytes());
+    let data = sfnt(&[(b"cmap", cmap), (b"maxp", maxp(64, false))]);
+    unsafe {
+        let blob = blob_over(&data);
+        let face = hr_face_create(blob, 0);
+        let set = hr_set_create();
+        hr_face_collect_unicodes(face, set);
+        let expected = [(0x21, 0x30), (0x50, 0x53), (0x0010_FFF0, 0x0010_FFFF)];
+        let (mut first, mut last) = (HR_SET_VALUE_INVALID, HR_SET_VALUE_INVALID);
+        for range in expected {
+            assert_ne!(hr_set_next_range(set, &raw mut first, &raw mut last), 0);
+            assert_eq!((first, last), range);
+        }
+        assert_eq!(hr_set_next_range(set, &raw mut first, &raw mut last), 0);
+        hr_set_destroy(set);
+        hr_face_destroy(face);
+        hr_blob_destroy(blob);
+    }
+}
+
+#[test]
 fn prepared_metrics_follow_scale_subfonts_and_instance_changes() {
     unsafe {
         with_named_font(VARIABLE_FONT, |_, font| {
