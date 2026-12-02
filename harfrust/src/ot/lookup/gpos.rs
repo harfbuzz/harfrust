@@ -1673,15 +1673,42 @@ mod tests {
             buffer.pos[i].set_attach_chain(chain);
         }
 
-        assert_eq!(cross_offset(&buffer, 2, false), Some(40));
+        assert_eq!(cross_offset(&mut buffer, 2, false), Some(40));
 
         // A chain that ends is summed once per link.
         buffer.pos[0].set_attach_chain(0);
-        assert_eq!(cross_offset(&buffer, 2, false), Some(30));
+        assert_eq!(cross_offset(&mut buffer, 2, false), Some(30));
 
         // AAT stores attachment chains in the original buffer order.
         buffer.pos[..buffer.len].reverse();
-        assert_eq!(cross_offset(&buffer, 1, true), Some(30));
+        assert_eq!(cross_offset(&mut buffer, 1, true), Some(30));
+    }
+
+    #[test]
+    fn cross_offset_charges_the_links_it_follows() {
+        // Every mark on a glyph walks that glyph's cursive chain again, so
+        // the links must come out of the buffer's operations.
+        let mut buffer = Buffer::new();
+        buffer.direction = Direction::LeftToRight;
+        buffer.pos = vec![GlyphPosition::default(); 4];
+        buffer.len = 4;
+        for glyph in &mut buffer.pos[1..] {
+            glyph.y_offset = 10;
+            glyph.set_attach_type(attach_type::CURSIVE);
+            glyph.set_attach_chain(-1);
+        }
+
+        buffer.max_ops = 5;
+        assert_eq!(cross_offset(&mut buffer, 3, false), Some(30));
+        assert_eq!(buffer.max_ops, 2);
+        // A glyph that is not attached costs nothing.
+        assert_eq!(cross_offset(&mut buffer, 0, false), Some(0));
+        assert_eq!(buffer.max_ops, 2);
+        assert!(buffer.successful);
+
+        // Once the operations are spent the buffer fails, which ends the pass.
+        assert_eq!(cross_offset(&mut buffer, 3, false), None);
+        assert!(!buffer.successful);
     }
 
     #[test]
