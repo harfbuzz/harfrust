@@ -405,9 +405,6 @@ impl IndicWouldSubstituteFeature {
     /// whose digest rejects the glyph charges nothing in `would_apply()`, and
     /// one that is refused for lack of operations does not end the walk, so
     /// the walk is charged here, once, before it starts.
-    ///
-    /// HarfBuzz charges nothing here and walks such a feature in full for
-    /// every consonant.
     pub fn would_substitute(
         &self,
         map: &OtMap,
