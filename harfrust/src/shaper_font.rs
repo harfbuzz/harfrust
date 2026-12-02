@@ -41,6 +41,49 @@ pub struct ShaperFont<'a, 'f> {
     funcs: Option<&'f dyn FontFuncs>,
 }
 
+// `harfrust_capi` shares one `ShaperFont` (with `funcs: None`) between
+// threads through a raw pointer. `ShaperFont` itself cannot be `Send + Sync`
+// because `FontFuncs` has no `Sync` bound, so assert it field by field here.
+// Destructuring without `..` ensures any new field must be checked too.
+const _: () = {
+    fn assert_send_sync<T: Send + Sync>(_: T) {}
+
+    fn check_shaper_font_fields(shaper: ShaperFont<'static, 'static>) {
+        let ShaperFont {
+            font,
+            ot,
+            aat,
+            units_per_em,
+            apply_trak,
+            charmap,
+            glyph_metrics,
+            cmap_cache,
+            glyph_names,
+            symbol_font_page,
+            legacy_uvs,
+            scale,
+            // `funcs` is intentionally not `Sync`: `FontFuncs` has no `Sync`
+            // bound, and shared copies leave it `None`.
+            funcs: _,
+        } = shaper;
+
+        assert_send_sync(font);
+        assert_send_sync(ot);
+        assert_send_sync(aat);
+        assert_send_sync(units_per_em);
+        assert_send_sync(apply_trak);
+        assert_send_sync(charmap);
+        assert_send_sync(glyph_metrics);
+        assert_send_sync(cmap_cache);
+        assert_send_sync(glyph_names);
+        assert_send_sync(symbol_font_page);
+        assert_send_sync(legacy_uvs);
+        assert_send_sync(scale);
+    }
+
+    let _ = check_shaper_font_fields;
+};
+
 impl<'a, 'f> ShaperFont<'a, 'f> {
     /// Prepares a font for shaping, reusing its cached layout data.
     pub fn new(font: &'a Font) -> Self {
