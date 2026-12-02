@@ -31,12 +31,15 @@ fn cur_glyph(buffer: &Buffer, i: usize) -> u32 {
     }
 }
 
+/// Advance over default ignorables too, but not past the end of input:
+/// `info` can hold stale items beyond `len`.
 fn next_vowel_constraint_glyph(buffer: &mut Buffer) {
     if !buffer.successful {
         return;
     }
     buffer.next_glyph();
     while buffer.successful
+        && buffer.idx < buffer.len
         && buffer
             .cur(0)
             .is_some_and(|info| info.is_default_ignorable())
@@ -84,7 +87,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
     match buffer.script {
         Some(Script::DEVANAGARI) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -136,7 +139,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::BENGALI) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -165,7 +168,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::GURMUKHI) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -203,7 +206,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::GUJARATI) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -232,7 +235,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::ORIYA) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -258,7 +261,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::TAMIL) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -279,7 +282,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::TELUGU) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -308,7 +311,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::KANNADA) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -334,7 +337,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::MALAYALAM) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -366,7 +369,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::SINHALA) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -404,7 +407,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::BRAHMI) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -433,7 +436,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::KHOJKI) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -471,7 +474,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::KHUDAWADI) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -497,7 +500,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::TIRHUTA) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -529,7 +532,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::MODI) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
@@ -555,7 +558,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
 
         Some(Script::TAKRI) => {
             buffer.idx = 0;
-            while buffer.idx + 1 < buffer.len {
+            while buffer.idx + 1 < buffer.len && buffer.successful {
                 let start = buffer.out_len;
                 #[allow(unused_mut)]
                 let mut matched = false;
