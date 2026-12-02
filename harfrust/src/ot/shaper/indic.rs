@@ -399,6 +399,12 @@ impl IndicWouldSubstituteFeature {
 
     /// Draws on `max_ops`, the buffer's remaining operations. Nothing would
     /// substitute once they are spent.
+    ///
+    /// A probe tests every lookup of the feature, and the lookup list may
+    /// hold tens of thousands of offsets that all name one table. A lookup
+    /// whose digest rejects the glyph charges nothing in `would_apply()`, and
+    /// one that is refused for lack of operations does not end the walk, so
+    /// the walk is charged here, once, before it starts.
     pub fn would_substitute(
         &self,
         map: &OtMap,
@@ -407,13 +413,16 @@ impl IndicWouldSubstituteFeature {
         max_ops: &mut i32,
     ) -> bool {
         let max_ops = Cell::from_mut(max_ops);
+        let ctx = WouldApplyContext {
+            glyphs,
+            zero_context: self.zero_context,
+            max_ops,
+        };
+        if !ctx.charge(self.lookups.len()) {
+            return false;
+        }
         for index in self.lookups.clone() {
             let lookup = map.lookup(LayoutTableKind::Gsub, index);
-            let ctx = WouldApplyContext {
-                glyphs,
-                zero_context: self.zero_context,
-                max_ops,
-            };
             if ot
                 .lookup(LayoutTableKind::Gsub, lookup.index)
                 .is_some_and(|lookup| lookup.would_apply(&ctx) == Some(true))
