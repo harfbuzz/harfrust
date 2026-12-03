@@ -640,6 +640,7 @@ impl Buffer {
         // putting it back here leaves a buffer usable after such a panic.
         self.max_len = Self::MAX_LEN_DEFAULT;
         self.max_ops = Self::MAX_OPS_DEFAULT;
+        self.paid_steps = 0;
         self.allocated_var_bits = 0;
         // `send_message` empties this after the callback returns. A callback that
         // panics does not return.
@@ -2545,6 +2546,7 @@ impl Buffer {
     /// calls only subtract.
     #[inline(always)]
     pub(crate) fn spend_steps(&mut self, count: usize) {
+        debug_assert!(count <= i32::MAX as usize);
         self.paid_steps -= count as isize;
         if self.paid_steps < 0 {
             self.pay_steps();
@@ -2577,6 +2579,7 @@ impl Buffer {
     pub(crate) fn leave(&mut self) {
         self.max_len = Buffer::MAX_LEN_DEFAULT;
         self.max_ops = Buffer::MAX_OPS_DEFAULT;
+        self.paid_steps = 0;
         self.serial = 0;
     }
 
@@ -3374,5 +3377,38 @@ mod tests {
         assert!(buffer.glyph_set.contains(u16::MAX as u32));
         assert!(buffer.glyph_set.contains(4096 * 512 + 1));
         assert!(!buffer.glyph_set.contains(512 + 2));
+    }
+
+    #[test]
+    fn spend_steps_batches_charges_and_fails_on_exhaustion() {
+        let mut buffer = Buffer::new();
+        buffer.max_ops = 20;
+        buffer.paid_steps = 0;
+
+        // First step pays one batch (STEP_OPS = 16 ops = 512 steps) ahead.
+        buffer.spend_steps(1);
+        assert_eq!(buffer.max_ops, 4);
+        assert_eq!(buffer.paid_steps, 511);
+        assert!(buffer.successful);
+
+        // Next 511 steps draw from prepaid steps without touching max_ops.
+        for _ in 0..511 {
+            buffer.spend_steps(1);
+        }
+        assert_eq!(buffer.max_ops, 4);
+        assert_eq!(buffer.paid_steps, 0);
+        assert!(buffer.successful);
+
+        // One more step triggers another batch and exhausts max_ops.
+        buffer.spend_steps(1);
+        assert!(buffer.max_ops < 0);
+        assert!(!buffer.successful);
+
+        // `leave` and `clear` both reset `paid_steps`.
+        buffer.leave();
+        assert_eq!(buffer.paid_steps, 0);
+        buffer.paid_steps = 42;
+        buffer.clear();
+        assert_eq!(buffer.paid_steps, 0);
     }
 }

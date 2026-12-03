@@ -259,6 +259,9 @@ fn walk_sharing_second_glyph(lookup: &CachedLookup, ctx: &mut ApplyContext, _: b
         if (subtable.apply_sharing)(subtable, ctx, index, &mut second).is_some() {
             return Some(());
         }
+        if !ctx.buffer.successful {
+            return None;
+        }
     }
     None
 }
