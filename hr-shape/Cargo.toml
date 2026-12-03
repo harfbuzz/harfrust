@@ -16,6 +16,7 @@ wasm = ["harfrust/wasm"]
 [dependencies]
 harfrust = { workspace = true, features = ["std", "tracing"] }
 clap = { version = "4", features = ["derive"] }
+shlex = "2"
 
 [[bin]]
 name = "hr-shape"

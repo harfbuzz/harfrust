@@ -123,17 +123,15 @@ impl FromStr for Feature {
             };
 
             // Parse postfix.
+            p.skip_spaces();
             let had_equal = p.consume_byte(b'=').is_some();
-            let value1 = p
-                .consume_i32()
-                .or_else(|| p.consume_bool().map(|b| b as i32));
-
-            if had_equal && value1.is_none() {
-                return None;
-            }
-
-            if let Some(value1) = value1 {
-                value = value1 as u32; // negative value overflow is ok
+            p.skip_spaces();
+            if had_equal || !p.at_end() {
+                value = if p.curr_byte()?.is_ascii_alphabetic() {
+                    u32::from(p.consume_bool()?)
+                } else {
+                    p.consume_i32()? as u32 // negative value overflow is ok
+                };
             }
 
             p.skip_spaces();
