@@ -14,6 +14,7 @@
 
 pub(crate) mod allocator;
 
+use alloc::collections::BTreeMap;
 #[cfg(all(feature = "std", debug_assertions))]
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -682,6 +683,10 @@ fn charge_feature_variations<T>(caller: &mut Caller<'_, T>, font: &ModelFont) ->
         if !spend(caller, records.len() as u64) {
             return false;
         }
+        // Memoize ConditionSet and Condition costs within this table so shared
+        // condition sets and nested condition DAGs are walked linearly.
+        let mut set_costs = BTreeMap::new();
+        let mut cond_costs = BTreeMap::new();
         for record in records {
             // A record with no condition set matches everywhere, so the
             // search never gets past it.
@@ -691,14 +696,27 @@ fn charge_feature_variations<T>(caller: &mut Caller<'_, T>, font: &ModelFont) ->
             let Some(Ok(set)) = record.condition_set(variations.offset_data()) else {
                 continue;
             };
-            let conditions = set.conditions();
-            if !charge_conditions(
-                caller,
-                conditions.len(),
-                conditions.iter(),
-                &delta_cost,
-                MAX_RECURSION_DEPTH,
-            ) {
+            let set_key = set.offset_data().len();
+            let cost = if let Some(&cached) = set_costs.get(&set_key) {
+                cached
+            } else {
+                let fuel_left = caller.get_fuel().unwrap_or(0);
+                let conditions = set.conditions();
+                let Some((cost, _)) = condition_list_cost(
+                    conditions.len(),
+                    conditions.iter(),
+                    &delta_cost,
+                    MAX_RECURSION_DEPTH,
+                    fuel_left,
+                    &mut cond_costs,
+                ) else {
+                    let _ = spend(caller, fuel_left.saturating_add(1));
+                    return false;
+                };
+                set_costs.insert(set_key, cost);
+                cost
+            };
+            if !spend(caller, cost) {
                 return false;
             }
         }
@@ -706,51 +724,104 @@ fn charge_feature_variations<T>(caller: &mut Caller<'_, T>, font: &ModelFont) ->
     true
 }
 
-/// Charges the module for testing `count` conditions and the ones they hold,
-/// `depth` levels down, which is as far as read-fonts follows them.
+fn condition_key(condition: &Condition<'_>) -> usize {
+    match condition {
+        Condition::Format1AxisRange(c) => c.offset_data().len(),
+        Condition::Format2VariableValue(c) => c.offset_data().len(),
+        Condition::Format3And(c) => c.offset_data().len(),
+        Condition::Format4Or(c) => c.offset_data().len(),
+        Condition::Format5Negate(c) => c.offset_data().len(),
+    }
+}
+
+/// Computes the worst-case fuel cost for testing `count` conditions and any
+/// nested conditions up to `depth` levels down, memoized per condition offset.
 ///
-/// read-fonts stops at the first condition that settles the answer, and
-/// gives a set up after 65536 tests. Where either happens depends on the
-/// location, so this charges for all the conditions there are.
-fn charge_conditions<'a, T>(
-    caller: &mut Caller<'_, T>,
+/// Returns `(cost, truncated)` where `truncated` is true if any branch hit
+/// `depth == 0` (so shallow-depth results are not cached for deeper visits).
+/// Returns `None` as soon as the cost exceeds `limit`, or if a cyclic condition
+/// graph is encountered.
+fn condition_list_cost<'a>(
     count: usize,
     conditions: impl Iterator<Item = Result<Condition<'a>, ReadError>>,
     delta_cost: &impl Fn(u32) -> u64,
     depth: usize,
-) -> bool {
+    limit: u64,
+    cache: &mut BTreeMap<usize, Option<u64>>,
+) -> Option<(u64, bool)> {
     if depth == 0 {
-        return true;
+        return Some((0, true));
     }
-    // Paid before the conditions are read, as reading them is work too.
-    if !spend(caller, count as u64) {
-        return false;
+    let mut total = count as u64;
+    if total > limit {
+        return None;
     }
+    let mut truncated = false;
     for condition in conditions {
-        let charged = match condition {
-            // An axis range is the unit just paid for.
-            Ok(Condition::Format1AxisRange(_)) | Err(_) => true,
-            Ok(Condition::Format2VariableValue(condition)) => {
-                spend(caller, delta_cost(condition.var_index()))
-            }
-            Ok(Condition::Format3And(condition)) => {
-                let held = condition.conditions();
-                charge_conditions(caller, held.len(), held.iter(), delta_cost, depth - 1)
-            }
-            Ok(Condition::Format4Or(condition)) => {
-                let held = condition.conditions();
-                charge_conditions(caller, held.len(), held.iter(), delta_cost, depth - 1)
-            }
-            Ok(Condition::Format5Negate(condition)) => {
-                let held = core::iter::once(condition.condition());
-                charge_conditions(caller, 1, held, delta_cost, depth - 1)
+        let Ok(condition) = condition else {
+            continue;
+        };
+        let extra = match &condition {
+            // An axis range is the unit already counted in `count`.
+            Condition::Format1AxisRange(_) => 0,
+            Condition::Format2VariableValue(c) => delta_cost(c.var_index()),
+            Condition::Format3And(_) | Condition::Format4Or(_) | Condition::Format5Negate(_) => {
+                let key = condition_key(&condition);
+                if let Some(cached) = cache.get(&key) {
+                    // `None` means this node is currently on the stack (a cycle).
+                    (*cached)?
+                } else {
+                    cache.insert(key, None);
+                    let remaining = limit - total;
+                    let sub = match &condition {
+                        Condition::Format3And(c) => {
+                            let held = c.conditions();
+                            condition_list_cost(
+                                held.len(),
+                                held.iter(),
+                                delta_cost,
+                                depth - 1,
+                                remaining,
+                                cache,
+                            )
+                        }
+                        Condition::Format4Or(c) => {
+                            let held = c.conditions();
+                            condition_list_cost(
+                                held.len(),
+                                held.iter(),
+                                delta_cost,
+                                depth - 1,
+                                remaining,
+                                cache,
+                            )
+                        }
+                        Condition::Format5Negate(c) => {
+                            let held = core::iter::once(c.condition());
+                            condition_list_cost(1, held, delta_cost, depth - 1, remaining, cache)
+                        }
+                        _ => unreachable!(),
+                    };
+                    let Some((sub_cost, sub_truncated)) = sub else {
+                        cache.remove(&key);
+                        return None;
+                    };
+                    if sub_truncated {
+                        cache.remove(&key);
+                        truncated = true;
+                    } else {
+                        cache.insert(key, Some(sub_cost));
+                    }
+                    sub_cost
+                }
             }
         };
-        if !charged {
-            return false;
+        total = total.checked_add(extra)?;
+        if total > limit {
+            return None;
         }
     }
-    true
+    Some((total, truncated))
 }
 
 // ---------------------------------------------------------------------------
@@ -2138,4 +2209,71 @@ fn api_debugprint4<'a, 'b, 'c>(
         return;
     }
     debug_message(&caller, memory, ptr as u32, &[arg1, arg2, arg3, arg4]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use read_fonts::{tables::layout::ConditionSet, FontData, FontRead};
+
+    /// Builds a `ConditionSet` whose single root condition is a `levels`-deep
+    /// binary DAG of `ConditionFormat3And` ending in a `ConditionFormat1AxisRange`.
+    fn binary_and_dag(levels: usize) -> Vec<u8> {
+        // ConditionSet: conditionCount(u16)=1, conditionOffsets[0](u32)=6
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&1u16.to_be_bytes());
+        buf.extend_from_slice(&6u32.to_be_bytes());
+        // Each ConditionFormat3And has: format(u16)=3, conditionCount(u8)=2,
+        // two Offset24s to the next node (+9 bytes relative to this node).
+        for _ in 0..levels {
+            buf.extend_from_slice(&3u16.to_be_bytes());
+            buf.push(2);
+            buf.extend_from_slice(&[0, 0, 9]);
+            buf.extend_from_slice(&[0, 0, 9]);
+        }
+        // Leaf ConditionFormat1AxisRange: format=1, axisIndex=0, min=0, max=0x4000
+        buf.extend_from_slice(&1u16.to_be_bytes());
+        buf.extend_from_slice(&0u16.to_be_bytes());
+        buf.extend_from_slice(&0i16.to_be_bytes());
+        buf.extend_from_slice(&0x4000i16.to_be_bytes());
+        buf
+    }
+
+    #[test]
+    fn condition_list_cost_handles_exponential_dag_in_linear_time() {
+        // Small 3-level binary DAG: 1 root + 2 + 4 + 8 = 15 condition reads.
+        let small = binary_and_dag(3);
+        let set = ConditionSet::read(FontData::new(&small)).unwrap();
+        let mut cache = BTreeMap::new();
+        let conditions = set.conditions();
+        assert_eq!(
+            condition_list_cost(
+                conditions.len(),
+                conditions.iter(),
+                &|_| 0,
+                MAX_RECURSION_DEPTH,
+                1000,
+                &mut cache,
+            ),
+            Some((15, false))
+        );
+
+        // 60-level binary DAG (~2^61 paths): memoization terminates immediately
+        // and reports exceeding the fuel limit.
+        let deep = binary_and_dag(60);
+        let set = ConditionSet::read(FontData::new(&deep)).unwrap();
+        let mut cache = BTreeMap::new();
+        let conditions = set.conditions();
+        assert_eq!(
+            condition_list_cost(
+                conditions.len(),
+                conditions.iter(),
+                &|_| 0,
+                MAX_RECURSION_DEPTH,
+                FUEL_MIN,
+                &mut cache,
+            ),
+            None
+        );
+    }
 }
