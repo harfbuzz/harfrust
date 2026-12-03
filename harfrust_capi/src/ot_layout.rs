@@ -324,7 +324,7 @@ impl SetTarget {
             // An inverted empty set represents a conservative superset in
             // constant space, including IDs not backed by MAXP or metrics.
             set.values.clear();
-            set.values.invert();
+            set.invert();
         }
     }
 }

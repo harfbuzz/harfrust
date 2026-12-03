@@ -120,7 +120,7 @@ const _: () = {
     // That cache is added to by whichever of those threads misses.
     shared_between_threads::<plan::PlanCache>();
     // A set that nothing is modifying is read from several threads at once.
-    shared_between_threads::<SetValues>();
+    shared_between_threads::<hr_set_t>();
     // So is a map, which keeps its entries in fields of its own.
     shared_between_threads::<hr_map_t>();
     // A face's names are indexed once, by whichever thread asks for one first.
