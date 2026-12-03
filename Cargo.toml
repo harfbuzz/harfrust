@@ -23,7 +23,11 @@ inherits = "release"
 
 [workspace.dependencies]
 harfrust = { version = "0.16.2", path = "./harfrust", default-features = false }
-read-fonts = { version = "0.47.0", default-features = false }
+# Pin the Fontations family together until googlefonts/fontations#2509 is released.
+read-fonts = { version = "0.47.0", git = "https://github.com/behdad/fontations", rev = "bf688bb7fd18479404bdd5c9203bd04a5a7b346a", default-features = false }
+skrifa = { version = "0.50.0", git = "https://github.com/behdad/fontations", rev = "bf688bb7fd18479404bdd5c9203bd04a5a7b346a", default-features = false }
+skera = { version = "0.10.0", git = "https://github.com/behdad/fontations", rev = "bf688bb7fd18479404bdd5c9203bd04a5a7b346a" }
+write-fonts = { version = "0.56.0", git = "https://github.com/behdad/fontations", rev = "bf688bb7fd18479404bdd5c9203bd04a5a7b346a", default-features = false }
 
 [workspace.lints.rust]
 unused_qualifications = "warn"

@@ -111,12 +111,20 @@ fn inverted_sets_cover_the_full_codepoint_domain() {
         assert_eq!(hr_set_get_min(set), 0);
         assert_eq!(hr_set_get_max(set), INVALID - 1);
         assert_eq!(hr_set_has(set, INVALID), 1); // HarfBuzz's inverted sentinel behavior
+        let singleton = hr_set_create();
+        hr_set_add(singleton, INVALID - 1);
+        assert_eq!(hr_set_is_subset(singleton, set), 1);
+        hr_set_del(set, INVALID - 1);
+        assert_eq!(hr_set_intersects(set, singleton), 0);
+        assert_eq!(hr_set_is_subset(singleton, set), 0);
+        hr_set_add(set, INVALID - 1);
+        hr_set_destroy(singleton);
         assert_eq!(ranges(set, false), [(0, INVALID - 1)]);
         hr_set_del_range(set, 0, 3);
         hr_set_del_range(set, 510, 514);
         hr_set_del_range(set, INVALID - 3, INVALID - 1);
         hr_set_del_range(set, 20, INVALID); // rejected when inverted
-        hr_set_del(set, INVALID); // never stored in the underlying bitset
+        hr_set_del(set, INVALID); // ignored by the C API
         assert_eq!(hr_set_get_population(set), INVALID - 12);
         assert_eq!(hr_set_get_min(set), 4);
         assert_eq!(hr_set_get_max(set), INVALID - 4);
@@ -635,7 +643,7 @@ fn set_range_iteration_can_delete_ranges_as_it_walks() {
 
 #[test]
 #[cfg_attr(miri, ignore = "takes Miri minutes over calls another test also makes")]
-fn indexed_set_mutations_match_intset_in_all_inversion_combinations() {
+fn set_mutations_match_intset_in_all_inversion_combinations() {
     use read_fonts::collections::IntSet;
 
     unsafe fn check_ranges(set: *const hr_set_t, expected: &IntSet<u32>) {
@@ -702,8 +710,6 @@ fn indexed_set_mutations_match_intset_in_all_inversion_combinations() {
                         hr_set_invert(b);
                         model_b.invert();
                     }
-                    // Warm the range index before each mutation, then validate
-                    // through both directions rather than only bit membership.
                     check_ranges(a, &model_a);
                     op(a, b);
                     model_op(&mut model_a, &model_b);

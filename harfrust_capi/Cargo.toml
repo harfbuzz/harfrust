@@ -21,9 +21,9 @@ paint = ["draw"]
 harfrust = { workspace = true, features = ["std"] }
 read-fonts.workspace = true
 smallvec = "1.14"
-skrifa = { version = "0.50.0", default-features = false, features = ["std"], optional = true }
-skera = { version = "0.10.0", optional = true }
-write-fonts = { version = "0.56.0", default-features = false, features = ["read"], optional = true }
+skrifa = { workspace = true, features = ["std"], optional = true }
+skera = { workspace = true, optional = true }
+write-fonts = { workspace = true, features = ["read"], optional = true }
 
 [lib]
 name = "harfrust_c"
