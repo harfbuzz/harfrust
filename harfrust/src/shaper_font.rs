@@ -1,10 +1,11 @@
 //! The font data and callbacks visible to a shaping operation.
 
-use alloc::boxed::Box;
+use alloc::{boxed::Box, sync::Arc};
 use core::{mem::size_of, ops::Deref, ptr, slice};
-use read_fonts::tables::cmap::{Cmap, CmapSubtable, MapVariant, UvsSubtable};
+use read_fonts::tables::cmap::{MapVariant, UvsSubtable};
 use read_fonts::types::GlyphId;
 use read_fonts::TableProvider;
+use yoke::{Yoke, Yokeable};
 
 use crate::aat::{AatCache, AatData, EMPTY_AAT_DATA};
 use crate::buffer::{Buffer, GlyphInfo, GlyphPosition};
@@ -17,6 +18,7 @@ use read_fonts::model::{
     charmap::Charmap,
     metrics::{GlyphMetrics, ScaledGlyphMetrics},
     name::GlyphName,
+    Tables,
 };
 
 /// A font configured for shaping and font queries.
@@ -33,11 +35,7 @@ pub struct ShaperFont<'a, 'f> {
     apply_trak: bool,
     charmap: Charmap<'a>,
     glyph_metrics: Once<GlyphMetrics<'a>>,
-    cmap_cache: Option<&'a CharmapCache>,
-    glyph_names: Option<&'a GlyphNameCache>,
-    symbol_font_page: Once<u16>,
-    legacy_uvs: Once<Box<[Option<UvsSubtable<'a>>; 2]>>,
-    legacy_uvs_records: Option<&'a LegacyUvsRecords>,
+    cache: Option<&'a LayoutCache>,
     pub(crate) scale: Scale,
     funcs: Option<&'f dyn FontFuncs>,
 }
@@ -58,11 +56,7 @@ const _: () = {
             apply_trak,
             charmap,
             glyph_metrics,
-            cmap_cache,
-            glyph_names,
-            symbol_font_page,
-            legacy_uvs,
-            legacy_uvs_records,
+            cache,
             scale,
             // `funcs` is intentionally not `Sync`: `FontFuncs` has no `Sync`
             // bound, and shared copies leave it `None`.
@@ -76,11 +70,7 @@ const _: () = {
         assert_send_sync(apply_trak);
         assert_send_sync(charmap);
         assert_send_sync(glyph_metrics);
-        assert_send_sync(cmap_cache);
-        assert_send_sync(glyph_names);
-        assert_send_sync(symbol_font_page);
-        assert_send_sync(legacy_uvs);
-        assert_send_sync(legacy_uvs_records);
+        assert_send_sync(cache);
         assert_send_sync(scale);
     }
 
@@ -90,8 +80,8 @@ const _: () = {
 impl<'a, 'f> ShaperFont<'a, 'f> {
     /// Prepares a font for shaping, reusing its cached layout data.
     pub fn new(font: &'a Font) -> Self {
-        let cached = layout_cache(font);
-        let (ot, aat, apply_trak, cmap_cache, glyph_names) = if let Some(cache) = cached {
+        let cache = layout_cache(font);
+        let (ot, aat, apply_trak) = if let Some(cache) = cache {
             let coords = font.normalized_coords();
             // The default location can select a feature variation too, and
             // shape plan keys ask the font the same way.
@@ -100,17 +90,9 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
                 OtData::new(&cache.ot, coords, variations),
                 AatData::new(&cache.aat),
                 cache.apply_trak,
-                Some(&cache.cmap),
-                Some(&cache.glyph_names),
             )
         } else {
-            (
-                EMPTY_OT_DATA.clone(),
-                EMPTY_AAT_DATA.clone(),
-                false,
-                None,
-                None,
-            )
+            (EMPTY_OT_DATA.clone(), EMPTY_AAT_DATA.clone(), false)
         };
         let scale = Scale::default();
         Self {
@@ -121,11 +103,7 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
             apply_trak,
             charmap: font.charmap(),
             glyph_metrics: Once::new(),
-            cmap_cache,
-            glyph_names,
-            symbol_font_page: Once::new(),
-            legacy_uvs: Once::new(),
-            legacy_uvs_records: cached.map(|cache| &cache.legacy_uvs_records),
+            cache,
             scale,
             funcs: None,
         }
@@ -179,8 +157,9 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
         // Looking up one name walks the `post` strings or `CFF` charset
         // ranges in front of it, so read them all in one pass the first
         // time a name is asked for.
-        let cached = self.glyph_names.and_then(|names| {
-            names
+        let cached = self.cache.and_then(|cache| {
+            cache
+                .glyph_names
                 .get_or_init(|| {
                     self.font
                         .glyph_names()
@@ -256,30 +235,11 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
         // A default UVS uses the same legacy Arabic remapping as a nominal
         // lookup. Keep the raw DMAP and cmap subtables in precedence order so
         // we can distinguish a default entry from an absent sequence.
-        let subtables = self.legacy_uvs.get_or_init(|| {
-            let tables = self.font.tables();
-            let dmap = tables.dmap().ok().map(|table| table.as_cmap());
-            let cmaps = [dmap, tables.cmap().ok()];
-            // Finding the subtable of a table reads all of its encoding
-            // records. A `ShaperFont` can be made for a single query, so the
-            // font keeps which records they are and the next one opens them.
-            let find = || {
-                cmaps
-                    .each_ref()
-                    .map(|cmap| Some(cmap.as_ref()?.uvs_subtable()?.0))
-            };
-            let records = match self.legacy_uvs_records {
-                Some(records) => *records.get_or_init(find),
-                None => find(),
-            };
-            let open = |table: usize| uvs_subtable_at(cmaps[table].as_ref()?, records[table]?);
-            Box::new([open(0), open(1)])
-        });
-        match subtables
-            .iter()
-            .flatten()
-            .find_map(|t| t.map_variant(codepoint, selector))?
-        {
+        let uvs = match self.cache {
+            Some(cache) => cache.legacy_uvs(self.font)?,
+            None => &LegacyUvs::new(self.font.tables()),
+        };
+        match uvs.map_variant(codepoint, selector)? {
             MapVariant::UseDefault => self.default_nominal_glyph(codepoint),
             MapVariant::Variant(glyph) => (glyph != GlyphId::NOTDEF).then_some(glyph),
         }
@@ -719,7 +679,28 @@ pub(crate) type GlyphNameCache = Once<Box<[GlyphName]>>;
 /// later glyphs are looked up directly: they only get a synthesized name.
 const MAX_CACHED_GLYPH_NAMES: usize = 0x10000;
 
-type LegacyUvsRecords = Once<[Option<u16>; 2]>;
+#[derive(Yokeable)]
+struct LegacyUvs<'a> {
+    subtables: [Option<UvsSubtable<'a>>; 2],
+}
+
+impl<'a> LegacyUvs<'a> {
+    fn new(tables: &'a Tables) -> Self {
+        let dmap = tables.dmap().ok().map(|table| table.as_cmap());
+        let subtables = [dmap, tables.cmap().ok()]
+            .map(|cmap| cmap?.uvs_subtable().map(|(_, subtable)| subtable));
+        Self { subtables }
+    }
+
+    fn map_variant(&self, codepoint: u32, selector: u32) -> Option<MapVariant> {
+        self.subtables
+            .iter()
+            .flatten()
+            .find_map(|table| table.map_variant(codepoint, selector))
+    }
+}
+
+type CachedLegacyUvs = Yoke<LegacyUvs<'static>, Arc<Tables>>;
 
 /// Font-wide layout data shared by shapers at different variation positions.
 pub(crate) struct LayoutCache {
@@ -728,7 +709,8 @@ pub(crate) struct LayoutCache {
     pub languages: crate::plan::LanguageCache,
     pub cmap: CharmapCache,
     pub glyph_names: GlyphNameCache,
-    legacy_uvs_records: LegacyUvsRecords,
+    symbol_font_page: Once<u16>,
+    legacy_uvs: Once<Option<Box<CachedLegacyUvs>>>,
     /// True if the font has both `trak` and `STAT` tables.
     pub apply_trak: bool,
     /// Compiled WebAssembly shaper module, when the font has a `Wasm` table.
@@ -749,11 +731,24 @@ impl LayoutCache {
             languages: crate::plan::LanguageCache::default(),
             cmap: CharmapCache::new(),
             glyph_names: Once::new(),
-            legacy_uvs_records: Once::new(),
+            symbol_font_page: Once::new(),
+            legacy_uvs: Once::new(),
             apply_trak,
             #[cfg(feature = "wasm")]
             wasm: Once::new(),
         }
+    }
+
+    fn legacy_uvs(&self, font: &Font) -> Option<&LegacyUvs<'_>> {
+        self.legacy_uvs
+            .get_or_init(|| {
+                let tables = crate::font::_font_interop::_table_cache_host(font)?;
+                Some(Box::new(Yoke::attach_to_cart(tables, |tables| {
+                    LegacyUvs::new(tables)
+                })))
+            })
+            .as_deref()
+            .map(Yoke::get)
     }
 }
 
@@ -793,17 +788,21 @@ impl<'a> ShaperFont<'a, '_> {
     }
 
     fn cmap_cache(&self) -> Option<&CharmapCache> {
-        self.cmap_cache
+        self.cache.map(|cache| &cache.cmap)
     }
 
     fn symbol_font_page(&self) -> u16 {
-        *self.symbol_font_page.get_or_init(|| {
+        let read_page = || {
             if self.charmap.unicode_is_symbol() {
                 legacy_symbol_font_page(self.font.tables().os2().ok().as_ref())
             } else {
                 0
             }
-        })
+        };
+        match self.cache {
+            Some(cache) => *cache.symbol_font_page.get_or_init(read_page),
+            None => read_page(),
+        }
     }
 
     fn glyph_metrics(&self) -> ScaledGlyphMetrics<'a, 'static, Scale> {
@@ -821,16 +820,6 @@ impl<'a> ShaperFont<'a, '_> {
                 .then(|| self.charmap.map_unicode(mapped))
                 .flatten()
         })
-    }
-}
-
-/// Opens the variation sequences subtable that [`Cmap::uvs_subtable`] found
-/// in the encoding record at `index`.
-fn uvs_subtable_at<'a>(cmap: &Cmap<'a>, index: u16) -> Option<UvsSubtable<'a>> {
-    match cmap.subtable(index).ok()? {
-        CmapSubtable::Format14(subtable) => Some(subtable.into()),
-        CmapSubtable::Format15(subtable) => Some(subtable.into()),
-        _ => None,
     }
 }
 
@@ -861,10 +850,8 @@ mod tests {
     use super::*;
     use crate::{aat::AatData, ot::OtData, Tag};
     use core::sync::atomic::{AtomicUsize, Ordering};
-    use read_fonts::{FontRef, TableProvider};
-
-    use alloc::sync::Arc;
     use read_fonts::model::{Blob, TableFunction};
+    use read_fonts::{FontRef, TableProvider};
 
     #[test]
     fn cached_glyph_metrics_are_sync() {
@@ -1004,31 +991,30 @@ mod tests {
                 .data_for_tag(tag)
                 .map(|data| Blob::from(data.as_bytes().to_vec()))
         }));
-        let font = Font::new(tables, 0).unwrap();
-        let shaper = ShaperFont::new(&font);
-        assert_eq!(
-            shaper.default_variation_glyph(0x0627, 0xFE00),
-            Some(GlyphId::new(45))
-        );
-        assert_eq!(
-            shaper.default_variation_glyph(0x0628, 0xFE00),
-            Some(GlyphId::new(5))
-        );
-        assert_eq!(shaper.default_variation_glyph(0x0627, 0xFE01), None);
+        let check_mappings = |shaper: ShaperFont<'_, '_>| {
+            assert_eq!(
+                shaper.default_variation_glyph(0x0627, 0xFE00),
+                Some(GlyphId::new(45))
+            );
+            assert_eq!(
+                shaper.default_variation_glyph(0x0628, 0xFE00),
+                Some(GlyphId::new(5))
+            );
+            assert_eq!(shaper.default_variation_glyph(0x0627, 0xFE01), None);
+        };
 
-        // The font keeps where the subtables are, and another `ShaperFont`
-        // of it opens the same ones.
-        let records = &layout_cache(&font).unwrap().legacy_uvs_records;
-        assert_eq!(records.get(), Some(&[Some(0), None]));
+        let font = Font::new(tables.clone(), 0).unwrap();
         let shaper = ShaperFont::new(&font);
-        assert_eq!(
-            shaper.default_variation_glyph(0x0627, 0xFE00),
-            Some(GlyphId::new(45))
-        );
-        assert_eq!(
-            shaper.default_variation_glyph(0x0628, 0xFE00),
-            Some(GlyphId::new(5))
-        );
+        let cache = layout_cache(&font).unwrap();
+        assert!(cache.legacy_uvs.get().is_none());
+        check_mappings(shaper);
+        assert!(cache.legacy_uvs.get().is_some_and(Option::is_some));
+        check_mappings(ShaperFont::new(&font));
+
+        // A different user of the shaping data slot leaves no layout cache.
+        let font = Font::new(tables, 0).unwrap();
+        crate::font::_font_interop::_get_or_init_shaping_data(&font, || Box::new(()));
+        check_mappings(ShaperFont::new(&font));
     }
 
     #[test]
