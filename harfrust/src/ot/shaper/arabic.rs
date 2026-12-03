@@ -700,22 +700,26 @@ fn postprocess_glyphs_arabic(_: &ShapePlan, font: &ShaperFont<'_, '_>, buffer: &
     apply_stch(font, buffer);
 }
 
-// http://www.unicode.org/reports/tr53/
+// https://www.unicode.org/reports/tr53/
+// Unicode Modifier_Combining_Mark property (PropList.txt).
 static MODIFIER_COMBINING_MARKS: &[u32] = &[
-    0x0654, // ARABIC HAMZA ABOVE
-    0x0655, // ARABIC HAMZA BELOW
-    0x0658, // ARABIC MARK NOON GHUNNA
-    0x06DC, // ARABIC SMALL HIGH SEEN
-    0x06E3, // ARABIC SMALL LOW SEEN
-    0x06E7, // ARABIC SMALL HIGH YEH
-    0x06E8, // ARABIC SMALL HIGH NOON
-    0x08CA, // ARABIC SMALL HIGH FARSI YEH
-    0x08CB, // ARABIC SMALL HIGH YEH BARREE WITH TWO DOTS BELOW
-    0x08CD, // ARABIC SMALL HIGH ZAH
-    0x08CE, // ARABIC LARGE ROUND DOT ABOVE
-    0x08CF, // ARABIC LARGE ROUND DOT BELOW
-    0x08D3, // ARABIC SMALL LOW WAW
-    0x08F3, // ARABIC SMALL HIGH WAW
+    0x0654,  // ARABIC HAMZA ABOVE
+    0x0655,  // ARABIC HAMZA BELOW
+    0x0658,  // ARABIC MARK NOON GHUNNA
+    0x06DC,  // ARABIC SMALL HIGH SEEN
+    0x06E3,  // ARABIC SMALL LOW SEEN
+    0x06E7,  // ARABIC SMALL HIGH YEH
+    0x06E8,  // ARABIC SMALL HIGH NOON
+    0x08CA,  // ARABIC SMALL HIGH FARSI YEH
+    0x08CB,  // ARABIC SMALL HIGH YEH BARREE WITH TWO DOTS BELOW
+    0x08CD,  // ARABIC SMALL HIGH ZAH
+    0x08CE,  // ARABIC LARGE ROUND DOT ABOVE
+    0x08CF,  // ARABIC LARGE ROUND DOT BELOW
+    0x08D3,  // ARABIC SMALL LOW WAW
+    0x08F3,  // ARABIC SMALL HIGH WAW
+    0x10EF4, // ARABIC SMALL LOW NOON WITH FATHA
+    0x10EF6, // ARABIC SMALL LOW NOON WITH DAMMA
+    0x10EF9, // ARABIC MARK CROWN
 ];
 
 fn reorder_marks_arabic(_: &ShapePlan, buffer: &mut Buffer, start: usize, end: usize) {

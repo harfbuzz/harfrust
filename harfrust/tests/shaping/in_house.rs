@@ -3799,6 +3799,18 @@ fn arabic_mark_order_006() {
 }
 
 #[test]
+fn arabic_mark_order_007() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/24b8d24d00ae86f49791b746da4c9d3f717a51a8.ttf",
+            "\u{0628}\u{064E}\u{10EF4}\u{10EF6}\u{10EF9}",
+            "--no-positions --cluster-level=2",
+        ),
+        "[uni064E=1|.notdef=4|.notdef=3|.notdef=2|uni0628=0]"
+    );
+}
+
+#[test]
 fn arabic_normalization_001() {
     assert_eq!(
         shape(
