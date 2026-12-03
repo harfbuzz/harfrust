@@ -640,14 +640,15 @@ fn charge<T>(caller: &mut Caller<'_, T>, cost: u64) -> bool {
     spend(caller, CALL_COST.saturating_add(cost))
 }
 
-/// Runs `f`, which may derive cached layout data for a face the module made,
-/// and takes what that used from the module: a unit of fuel for each unit of
-/// preprocessing work, and the bytes the cache keeps from its memory.
+/// Runs `f`, which may derive cached layout data for a face the module made
+/// or interpret Type 1 / Type 2 charstrings, and takes what that used from
+/// the module: a unit of fuel for each unit of preprocessing work, eight
+/// units per charstring step, and the bytes the cache keeps from its memory.
 ///
-/// What is taken is known only afterwards, so the caches' budget is first
-/// lowered to what the module has left. A cache that needs more is cut short
-/// as one that outgrows its own font's allowance is: the lookups that did not
-/// fit are not applied.
+/// What is taken is known only afterwards, so both budgets are first lowered
+/// to what the module has left. A cache that needs more is cut short as one
+/// that outgrows its own font's allowance is: the lookups that did not fit
+/// are not applied.
 fn with_work_budget<'a, 'b, 'c, R>(
     caller: &mut Caller<'_, Host<'a, 'b, 'c>>,
     f: impl FnOnce(&mut Host<'a, 'b, 'c>) -> R,
@@ -666,14 +667,18 @@ fn with_work_budget<'a, 'b, 'c, R>(
     let before = state.charstrings.remaining();
     let (work_before, bytes_before) = state.cache_budget.remaining();
     let result = f(state);
-    let charstring_fuel =
-        (before - state.charstrings.remaining()) as u64 * FUEL_PER_CHARSTRING_STEP;
+    let charstrings_left = state.charstrings.remaining();
+    let charstring_fuel = (before - charstrings_left) as u64 * FUEL_PER_CHARSTRING_STEP;
     let (work_left, bytes_left) = state.cache_budget.remaining();
     state.object_bytes += (bytes_before - bytes_left) as u64;
-    spend(
-        caller,
-        charstring_fuel.saturating_add((work_before - work_left) as u64),
-    );
+    // If charstring evaluation hit its step limit, drain any sub-step fuel
+    // remainder (`fuel % 8`) so the module cannot succeed with truncated output.
+    let used = if before > 0 && charstrings_left == 0 {
+        fuel
+    } else {
+        charstring_fuel.saturating_add((work_before - work_left) as u64)
+    };
+    spend(caller, used);
     result
 }
 

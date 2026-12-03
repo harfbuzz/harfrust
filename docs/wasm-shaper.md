@@ -118,12 +118,11 @@ and that instance gets:
 - **Fuel.** 2^27, plus 3 × 2^21 for each item in the buffer. wasmi takes one
   unit for each of its instructions, and one for every 64 bytes that growing
   or copying memory touches. Host functions charge the same account for the
-  work they do for the module. Type 1 and Type 2 charstrings consume eight
-  fuel units per interpreted step across metrics, outlines and nested shaping.
-  Other host work costs 64 for the call, and more where the work grows
+  work they do for the module: 64 for the call, and more where the work grows
   with a size, such as one for every eight bytes copied, 4096 for a glyph
   drawn plus 64 for each of its points, and 4096 for each item `shape_with`
-  shapes.
+  shapes. In addition, Type 1 and Type 2 charstrings consume eight fuel units
+  per interpreted step across metrics, outlines and nested shaping.
 - **Memory.** 32 MiB, plus twice the size of the font, plus 128 times the
   size of the buffer's contents. The data of the faces that the module
   creates and their derived layout and glyph-name caches draw on a separate
