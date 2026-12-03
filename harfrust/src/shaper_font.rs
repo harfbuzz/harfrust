@@ -212,8 +212,10 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
     }
 
     #[cfg(feature = "wasm")]
-    pub(crate) fn glyph_names_to_cache(&self) -> u64 {
-        if self.glyph_names.is_some_and(|cache| cache.get().is_none()) {
+    pub(crate) fn glyph_names_to_cache(&self, glyph: GlyphId) -> u64 {
+        if (glyph.to_u32() as usize) < MAX_CACHED_GLYPH_NAMES
+            && self.glyph_names.is_some_and(|cache| cache.get().is_none())
+        {
             let count = (self.font.num_glyphs() as usize).min(MAX_CACHED_GLYPH_NAMES);
             (count * size_of::<GlyphName>()) as u64
         } else {

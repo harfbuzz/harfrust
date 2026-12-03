@@ -73,9 +73,8 @@ const FUEL_PER_ITEM: u64 = 3 << 21;
 
 /// Memory for a call, in bytes: this much, plus [`MEMORY_FONT_FACTOR`] times
 /// the size of the font, plus [`MEMORY_BUFFER_FACTOR`] times the size of the
-/// buffer's contents. The data of the faces and fonts a module creates, and
-/// the layout caches made for them, which the host holds, count against the
-/// same allowance.
+/// buffer's contents. Guest face data and their derived layout and glyph-name
+/// caches draw on a separate host allowance of the same size.
 const MEMORY_MIN: u64 = 32 << 20;
 const MEMORY_FONT_FACTOR: u64 = 2;
 const MEMORY_BUFFER_FACTOR: u64 = 128;
@@ -1435,9 +1434,10 @@ fn api_font_glyph_to_string<'a, 'b, 'c>(
     let guest_face = guest_slot(token)
         .and_then(|i| caller.data().fonts.get(i)?.as_ref())
         .is_some_and(|entry| entry.face != ROOT_FACE_TOKEN);
+    let glyph_id = GlyphId::new(glyph as u32);
     let Some(bytes) = with_shaper_font(caller.data(), token, |font| {
         if guest_face {
-            font.glyph_names_to_cache()
+            font.glyph_names_to_cache(glyph_id)
         } else {
             0
         }
@@ -1454,10 +1454,7 @@ fn api_font_glyph_to_string<'a, 'b, 'c>(
             return;
         }
         caller.data_mut().object_bytes += bytes;
-        with_shaper_font(caller.data(), token, |font| {
-            font.glyph_name(GlyphId::new(glyph as u32))
-        })
-        .flatten()
+        with_shaper_font(caller.data(), token, |font| font.glyph_name(glyph_id)).flatten()
     } else {
         None
     };
