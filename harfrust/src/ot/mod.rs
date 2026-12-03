@@ -550,6 +550,9 @@ impl<'a> OtData<'a> {
         max_ops: &mut i32,
     ) -> Option<F48Dot16> {
         const AXIS_STEPS_PER_OP: u32 = 64;
+        if *max_ops < 0 {
+            return None;
+        }
         let Some(store) = self.var_store() else {
             return Some(F48Dot16::ZERO);
         };
@@ -671,6 +674,9 @@ impl<'a> LayoutTable<'a> {
         let table = records[index]
             .feature_lookups(variations.offset_data())
             .ok()?;
+        if table.version().major != 1 {
+            return None;
+        }
         // Checked before the records are read, whose range the generated
         // code computes without checking for overflow.
         let records_end = usize::try_from(table.lookup_condition_count())
