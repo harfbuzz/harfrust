@@ -54,6 +54,7 @@ const _: () = {
     fn check_shaper_font_fields(shaper: ShaperFont<'static, 'static>) {
         let ShaperFont {
             font,
+            transient_layout,
             ot,
             aat,
             units_per_em,
@@ -71,6 +72,7 @@ const _: () = {
         } = shaper;
 
         assert_send_sync(font);
+        assert_send_sync(transient_layout);
         assert_send_sync(ot);
         assert_send_sync(aat);
         assert_send_sync(units_per_em);
@@ -797,9 +799,10 @@ fn transient_collection_layout(font: &Font) -> bool {
     .flatten()
     .fold(0usize, |n, data| n.saturating_add(data.len()));
     // Allow the usual minimum for four small faces. Above that the file's
-    // size, including shared bytes only once, sets the collection allowance.
-    let collection_limit = Budget::limit_for_table_bytes(blob.len()).max(16 << 20);
-    Budget::limit_for_table_bytes(bytes) > collection_limit / count
+    // size, including shared bytes only once (without the single-face cap),
+    // sets the collection allowance.
+    let collection_limit = (blob.len() as u64).saturating_mul(256).max(16 << 20);
+    (Budget::limit_for_table_bytes(bytes) as u64) > collection_limit / count as u64
 }
 
 /// Returns cached layout data, or `None` if the read-fonts interop slot
@@ -937,6 +940,46 @@ mod tests {
             );
         }
         assert!(cache.ot.gsub.get(0).is_none());
+    }
+
+    #[test]
+    fn transient_collection_layout_distinguishes_normal_and_dense_collections() {
+        let ttf = include_bytes!("../benches/fonts/Roboto-Regular.ttf");
+        // Build a valid TTC header whose `num_faces` entries all point to `ttf`.
+        let make_ttc = |num_faces: u32, extra_padding: usize| {
+            let header_len = 12 + num_faces as usize * 4;
+            let mut buf = Vec::with_capacity(header_len + ttf.len() + extra_padding);
+            buf.extend_from_slice(b"ttcf");
+            buf.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+            buf.extend_from_slice(&num_faces.to_be_bytes());
+            // Copy the SFNT and shift its table offsets by `header_len`.
+            let sfnt_offset = header_len as u32;
+            for _ in 0..num_faces {
+                buf.extend_from_slice(&sfnt_offset.to_be_bytes());
+            }
+            let mut sfnt = ttf.to_vec();
+            let num_tables = u16::from_be_bytes([sfnt[4], sfnt[5]]) as usize;
+            for i in 0..num_tables {
+                let off_pos = 12 + i * 16 + 8;
+                let off = u32::from_be_bytes(sfnt[off_pos..off_pos + 4].try_into().unwrap());
+                sfnt[off_pos..off_pos + 4].copy_from_slice(&(off + sfnt_offset).to_be_bytes());
+            }
+            buf.extend_from_slice(&sfnt);
+            buf.resize(buf.len() + extra_padding, 0);
+            buf
+        };
+
+        // A 5-face collection sized like a real multi-face TTC (~2 MiB total)
+        // must keep persistent layout caching.
+        let normal_ttc = make_ttc(5, 2 << 20);
+        let normal_font = Font::new(normal_ttc, 0).unwrap();
+        assert!(!transient_collection_layout(&normal_font));
+
+        // A densely packed 64-face collection sharing one ~160 KiB font must
+        // switch to call-scoped transient layout caching.
+        let dense_ttc = make_ttc(64, 0);
+        let dense_font = Font::new(dense_ttc, 0).unwrap();
+        assert!(transient_collection_layout(&dense_font));
     }
 
     #[test]

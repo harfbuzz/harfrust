@@ -67,15 +67,13 @@ impl ShapePlan {
         user_features: &[Feature],
     ) -> Self {
         let shaping_font = ShaperFont::new(font);
-        shaping_font.with_layout(|shaping_font| {
-            Self::from_layout(
-                shaping_font.layout(),
-                direction,
-                script,
-                language,
-                user_features,
-            )
-        })
+        Self::from_layout(
+            shaping_font.layout(),
+            direction,
+            script,
+            language,
+            user_features,
+        )
     }
 
     pub(crate) fn from_layout(

@@ -54,19 +54,25 @@ impl Budget {
 
     pub fn work(&self, visits: usize) -> Result<(), Exhausted> {
         Self::take(&self.work, visits)?;
-        match &self.outer {
-            Some(outer) => outer.work(visits),
-            None => Ok(()),
+        if let Some(outer) = &self.outer {
+            if outer.work(visits).is_err() {
+                self.work.fetch_add(visits, Ordering::Relaxed);
+                return Err(Exhausted);
+            }
         }
+        Ok(())
     }
 
     pub fn alloc<T>(&self, count: usize) -> Result<(), Exhausted> {
         let bytes = count.checked_mul(size_of::<T>()).ok_or(Exhausted)?;
         Self::take(&self.bytes, bytes)?;
-        match &self.outer {
-            Some(outer) => outer.alloc::<u8>(bytes),
-            None => Ok(()),
+        if let Some(outer) = &self.outer {
+            if outer.alloc::<u8>(bytes).is_err() {
+                self.bytes.fetch_add(bytes, Ordering::Relaxed);
+                return Err(Exhausted);
+            }
         }
+        Ok(())
     }
 
     fn take(counter: &AtomicUsize, amount: usize) -> Result<(), Exhausted> {
@@ -135,7 +141,13 @@ mod tests {
         assert_eq!(first.work(3), Err(Exhausted));
         assert_eq!(first.alloc::<u32>(1), Err(Exhausted));
         assert_eq!(outer.remaining(), (4, 8));
-        // However much a budget has, it stops where the outer one does.
+        // However much a budget has, it stops where the outer one does without
+        // burning its own allowance when the outer one refuses.
+        let inner = Budget::new(6, 12).within(Some(outer.clone()));
+        assert_eq!(inner.work(5), Err(Exhausted));
+        assert_eq!(inner.remaining(), (6, 12));
+        assert_eq!(inner.alloc::<u32>(3), Err(Exhausted));
+        assert_eq!(inner.remaining(), (6, 12));
         assert_eq!(second.work(5), Err(Exhausted));
         assert_eq!(second.work(4), Ok(()));
         assert_eq!(second.alloc::<u32>(3), Err(Exhausted));
