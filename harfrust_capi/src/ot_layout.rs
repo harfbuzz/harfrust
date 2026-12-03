@@ -421,8 +421,12 @@ impl CollectWork {
         let spent = Cell::new(start);
         let budget = Budget::for_table(bytes, &spent);
         for earlier in uncounted..index {
-            // Only its steps matter here, not whether it can be collected.
-            let _ = collect(earlier, [SetTarget::none(); 4], &budget);
+            // Once the shared allowance is exhausted, remaining lookups can
+            // only fail immediately with the same spent count.
+            if spent.get() < budget.limit {
+                // Only its steps matter here, not whether it can be collected.
+                let _ = collect(earlier, [SetTarget::none(); 4], &budget);
+            }
             ends[earlier].store(spent.get(), Ordering::Relaxed);
         }
         let complete = collect(index, sets, &budget);
@@ -1755,5 +1759,44 @@ mod budget_tests {
                 assert_eq!(spent, limit);
             }
         }
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "only counts collection steps, slowly under Miri")]
+    fn collect_work_shares_allowance_deterministically_across_orders() {
+        // Each lookup charges 2_000_000 steps; for `bytes = 0` the table budget
+        // floor is 4_194_304 (4 << 20), so lookups 0 and 1 fit and lookup 2+
+        // exhaust the shared allowance regardless of query order.
+        let step_per_lookup = 2_000_000usize;
+        let run = |order: &[usize]| {
+            let work = CollectWork::default();
+            let calls = Cell::new(0usize);
+            let mut results = Vec::new();
+            for &idx in order {
+                let res =
+                    work.collect_lookup(0, 5, idx, [SetTarget::none(); 4], |_i, _, budget| {
+                        calls.set(calls.get() + 1);
+                        for _ in 0..step_per_lookup {
+                            if budget.work().is_err() {
+                                return Ok(false);
+                            }
+                        }
+                        Ok(true)
+                    });
+                results.push((idx, res.unwrap()));
+            }
+            results.sort_by_key(|(idx, _)| *idx);
+            (results, calls.get())
+        };
+
+        let (forward, forward_calls) = run(&[0, 1, 2, 3, 4]);
+        let (reverse, reverse_calls) = run(&[4, 3, 2, 1, 0]);
+        let expected = vec![(0, true), (1, true), (2, false), (3, false), (4, false)];
+        assert_eq!(forward, expected);
+        assert_eq!(reverse, expected);
+        // Forward counts each lookup once; reverse counts 0..=2 once during
+        // the lookup-4 call (short-circuiting lookup 3) plus each queried lookup.
+        assert_eq!(forward_calls, 5);
+        assert!(reverse_calls < 10);
     }
 }
