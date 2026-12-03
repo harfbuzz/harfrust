@@ -251,6 +251,8 @@ fn run<'a, 'b, 'c>(
     buffer: &'a mut Buffer,
     options: &ShapeOptions<'_>,
 ) -> Result<Option<()>, ShapeError> {
+    let (feature_count, feature_bytes) =
+        feature_array_size(options.features.len()).ok_or(ShapeError::WasmShapingFailed)?;
     let items = buffer.len as u64;
     let max_memory = MEMORY_MIN
         .saturating_add(MEMORY_FONT_FACTOR.saturating_mul(font_data_len(font)))
@@ -313,9 +315,8 @@ fn run<'a, 'b, 'c>(
     };
 
     let mut features_ptr: i32 = 0;
-    if !options.features.is_empty() {
-        let size = options.features.len() as u32 * FEATURE_SIZE;
-        let Some(ptr) = store_alloc(&mut store, memory, size, 4) else {
+    if feature_count != 0 {
+        let Some(ptr) = store_alloc(&mut store, memory, feature_bytes, 4) else {
             return Err(ShapeError::WasmShapingFailed);
         };
         features_ptr = ptr as i32;
@@ -344,7 +345,7 @@ fn run<'a, 'b, 'c>(
             ROOT_FONT_TOKEN as i32,
             BUFFER_TOKEN as i32,
             features_ptr,
-            i32::try_from(options.features.len()).unwrap_or(0),
+            feature_count as i32,
         ),
     );
 
@@ -630,6 +631,11 @@ fn bytes_cost(bytes: u64) -> u64 {
 
 fn bytes_for(count: u32, item_size: u32) -> Option<u32> {
     count.checked_mul(item_size)
+}
+
+fn feature_array_size(count: usize) -> Option<(u32, u32)> {
+    let count = u32::try_from(count).ok()?;
+    Some((count, bytes_for(count, FEATURE_SIZE)?))
 }
 
 // ---------------------------------------------------------------------------
@@ -2002,4 +2008,22 @@ fn api_debugprint4<'a, 'b, 'c>(
         return;
     }
     debug_message(&caller, memory, ptr as u32, &[arg1, arg2, arg3, arg4]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn feature_count_and_bytes_fit_the_guest_abi() {
+        let max = u32::MAX / FEATURE_SIZE;
+        assert_eq!(feature_array_size(0), Some((0, 0)));
+        assert_eq!(
+            feature_array_size(max as usize),
+            Some((max, max * FEATURE_SIZE))
+        );
+        assert_eq!(feature_array_size(max as usize + 1), None);
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(feature_array_size(u32::MAX as usize + 1), None);
+    }
 }
