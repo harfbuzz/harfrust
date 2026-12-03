@@ -151,9 +151,9 @@ pub struct Args {
     #[arg(long, value_parser = parse_font_size, default_value = DEFAULT_FONT_SIZE)]
     font_size: (i32, i32),
 
-    /// Comma-separated list of font variations
-    #[arg(long, value_delimiter = ',', value_parser = Variation::parse_setting)]
-    variations: Vec<Variation>,
+    /// Comma- or space-separated list of font variations
+    #[arg(long, value_parser = Variation::parse_list)]
+    variations: Vec<Vec<Variation>>,
 
     /// Set named-instance index
     #[arg(long)]
@@ -183,9 +183,9 @@ pub struct Args {
     #[arg(long)]
     script: Option<Script>,
 
-    /// Comma-separated list of font features
-    #[arg(long, value_delimiter = ',')]
-    features: Vec<Feature>,
+    /// Comma- or space-separated list of font features
+    #[arg(long, value_parser = Feature::parse_list)]
+    features: Vec<Vec<Feature>>,
 
     /// Set shapers to use (default: ot)
     ///
@@ -409,7 +409,7 @@ pub fn render(args: &Args) -> Result<Pixmap, String> {
     let font = Font::new(font_data, args.face_index)
         .ok_or_else(|| format!("Error: face index {} not found.", args.face_index))?;
 
-    let variations = args.variations.iter().map(|v| (v.tag, v.value));
+    let variations = args.variations.iter().flatten().map(|v| (v.tag, v.value));
     let builder = font.instance_builder();
     let instance = match args.named_instance {
         Some(index) => builder
@@ -424,6 +424,7 @@ pub fn render(args: &Args) -> Result<Pixmap, String> {
         args.font_size.1 * subpixel_factor,
     );
 
+    let features = args.features.concat();
     let mut direction = args.direction;
     let mut buffer = Buffer::new();
     let mut lines = Vec::new();
@@ -445,7 +446,7 @@ pub fn render(args: &Args) -> Result<Pixmap, String> {
             &shaping_font,
             &mut buffer,
             ShapeOptions::new()
-                .features(&args.features)
+                .features(&features)
                 .point_size(args.font_ptem)
                 .shapers(&args.shapers),
         )
@@ -713,6 +714,22 @@ mod tests {
 
     fn args(values: &[&str]) -> Args {
         Args::try_parse_from(values).unwrap()
+    }
+
+    #[test]
+    fn parses_space_separated_settings_like_comma_separated_settings() {
+        let spaced = args(&[
+            "hr-view",
+            "--features='smcp -liga'",
+            "--variations=wght=900 wdth=100",
+        ]);
+        let commas = args(&[
+            "hr-view",
+            "--features=smcp,liga off",
+            r#"--variations="wght" 900, wdth=100"#,
+        ]);
+        assert_eq!(spaced.features, commas.features);
+        assert_eq!(spaced.variations, commas.variations);
     }
 
     #[test]

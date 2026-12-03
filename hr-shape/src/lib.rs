@@ -92,9 +92,9 @@ pub struct Args {
     #[arg(long, value_parser = parse_font_size)]
     font_size: Option<(i32, i32)>,
 
-    /// Comma-separated list of font variations
-    #[arg(long, value_delimiter = ',', value_parser = Variation::parse_setting)]
-    variations: Vec<Variation>,
+    /// Comma- or space-separated list of font variations
+    #[arg(long, value_parser = Variation::parse_list)]
+    variations: Vec<Vec<Variation>>,
 
     /// Set named-instance index
     #[arg(long)]
@@ -148,9 +148,9 @@ pub struct Args {
     #[arg(long)]
     script: Option<Script>,
 
-    /// Comma-separated list of font features
-    #[arg(long, value_delimiter = ',')]
-    features: Vec<Feature>,
+    /// Comma- or space-separated list of font features
+    #[arg(long, value_parser = Feature::parse_list)]
+    features: Vec<Vec<Feature>>,
 
     /// Set shapers to use (default: ot)
     #[arg(
@@ -322,6 +322,7 @@ where
 
 /// Shapes a single input string using the same option parsing path as the CLI.
 ///
+/// `options` uses shell quoting to group arguments containing spaces.
 /// The input text is passed as Unicode codepoints so tests can include NUL bytes and other
 /// special characters without shell escaping concerns.
 ///
@@ -341,12 +342,7 @@ pub fn shape(font_path: &str, text: &str, options: &str) -> Result<String, Strin
         unicodes.join(","),
         "--single-par".to_string(),
     ];
-    args.extend(
-        options
-            .split(' ')
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned),
-    );
+    args.extend(shlex::split(options).ok_or("invalid quoting in shape options")?);
     run_from_args(args)
 }
 
@@ -396,7 +392,7 @@ fn render_with_trace(
     let font = Font::new(font_data, args.face_index)
         .ok_or_else(|| format!("Error: face index {} not found.", args.face_index))?;
 
-    let variations = args.variations.iter().map(|v| (v.tag, v.value));
+    let variations = args.variations.iter().flatten().map(|v| (v.tag, v.value));
     let instance_builder = font.instance_builder();
     let instance = match args.named_instance {
         Some(idx) => instance_builder
@@ -466,7 +462,7 @@ fn render_with_trace(
     };
 
     let language = args.language;
-    let features = &args.features;
+    let features = args.features.concat();
     let mut shape_plan_cache = ShapePlanCache::default();
     let mut reusable_buffer = Buffer::new();
     let trace_output = args
@@ -580,14 +576,14 @@ fn render_with_trace(
                 // A cached plan is built for OpenType, so it stands in for the
                 // shaper list only when that list names nothing else.
                 let plan = (args.shapers == [Shaper::Ot])
-                    .then(|| shape_plan_cache.get(&instance, buffer, script, features));
+                    .then(|| shape_plan_cache.get(&instance, buffer, script, &features));
                 shape_impl(
                     &shaping_font,
                     buffer,
                     ShapeOptions::new()
                         .plan(plan)
                         .point_size(args.font_ptem)
-                        .features(features)
+                        .features(&features)
                         .shapers(&args.shapers),
                 )
                 .map_err(|e| format!("Error: {e}"))?;
@@ -723,24 +719,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn css_settings_keep_tag_and_value_together() {
+    fn parses_css_and_space_separated_settings_in_order() {
         let args = Args::try_parse_from([
             "hr-shape",
             r#"--features="liga" 0, "smcp""#,
+            "--features=kern -liga",
             r#"--variations="wght" 900, slnt -7.5"#,
+            "--variations=wdth=100 wght=400",
         ])
         .unwrap();
         assert_eq!(
-            args.features,
-            ["-liga".parse().unwrap(), "smcp".parse().unwrap()]
+            args.features.concat(),
+            ["-liga", "smcp", "kern", "-liga"].map(|s| s.parse().unwrap())
         );
         assert_eq!(
-            args.variations,
-            [
-                Variation::parse_setting("wght=900").unwrap(),
-                Variation::parse_setting("slnt=-7.5").unwrap()
-            ]
+            args.variations.concat(),
+            ["wght=900", "slnt=-7.5", "wdth=100", "wght=400"]
+                .map(|s| Variation::parse_setting(s).unwrap())
         );
+    }
+
+    #[test]
+    fn shape_accepts_a_quoted_feature_list() {
+        let font = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../harfrust/benches/fonts/Roboto-Regular.ttf"
+        );
+        let output = shape(font, "fi", "--features='smcp -liga'").unwrap();
+        assert_eq!(output, shape(font, "fi", "--features=smcp,-liga").unwrap());
+        assert_ne!(output, shape(font, "fi", "").unwrap());
     }
 
     #[test]

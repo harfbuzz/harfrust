@@ -1,4 +1,5 @@
 use crate::{text_parser::TextParser, Direction, Feature, Language, Script};
+use alloc::vec::Vec;
 use read_fonts::model::Variation;
 
 /// Parses a HarfBuzz-style setting from text.
@@ -12,6 +13,34 @@ pub trait ParseSetting: Sized {
     ///
     /// Returns an error if the text is not a valid setting.
     fn parse_setting(s: &str) -> Result<Self, &'static str>;
+
+    /// Parses comma- or space-separated settings in input order.
+    /// A comma-delimited item can include a CSS value, as in `"liga" 0`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an item cannot be parsed as one or more settings.
+    fn parse_list(s: &str) -> Result<Vec<Self>, &'static str> {
+        let mut s = s.trim();
+        if let Some(quote @ ('\'' | '"')) = s.chars().next() {
+            if let Some(inner) = s[1..].strip_suffix(quote) {
+                if !inner.contains(quote) {
+                    s = inner;
+                }
+            }
+        }
+        let mut settings = Vec::new();
+        for item in s.split(',').map(str::trim).filter(|item| !item.is_empty()) {
+            if let Ok(setting) = Self::parse_setting(item) {
+                settings.push(setting);
+            } else {
+                for word in item.split_ascii_whitespace() {
+                    settings.push(Self::parse_setting(word)?);
+                }
+            }
+        }
+        Ok(settings)
+    }
 }
 
 impl ParseSetting for Direction {
