@@ -1141,6 +1141,10 @@ fn api_face_copy_table<'a, 'b, 'c>(
     if !charge(&mut caller, cost) {
         return 0;
     }
+    if table_len == 0 {
+        let _ = write_u32(&mut caller, memory, blob_ptr, 0);
+        return 1;
+    }
     let state = caller.data();
     let table = with_face_ref(state, face_token as u32, |font_ref| {
         font_ref
@@ -1856,10 +1860,10 @@ fn api_shape_with<'a, 'b, 'c>(
     // how many features there are, so it pays before any of them is read.
     let items = caller.data().buffer.len as u64;
     let features_cost = u64::from(feature_count as u32).saturating_mul(FEATURE_COST);
-    if !charge(
-        &mut caller,
-        4096 + items.saturating_mul(4096) + features_cost,
-    ) {
+    let cost = 4096u64
+        .saturating_add(items.saturating_mul(4096))
+        .saturating_add(features_cost);
+    if !charge(&mut caller, cost) {
         return 0;
     }
     let Some(shaper) = read_cstr(&caller, memory, shaper_ptr as u32) else {
