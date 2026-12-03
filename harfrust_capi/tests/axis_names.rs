@@ -243,3 +243,147 @@ fn missing_names_and_axes_clear_outputs_and_accept_empty_faces() {
         }
     }
 }
+
+#[test]
+fn name_index_caches_ltag_and_allows_reentrant_lookup() {
+    use core::ffi::c_void;
+    use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct State {
+        name: Vec<u8>,
+        ltag: Vec<u8>,
+        ltag_fetches: Arc<AtomicUsize>,
+        reenter: AtomicBool,
+    }
+
+    unsafe extern "C" fn table(
+        face: *mut hr_face_t,
+        tag: hr_tag_t,
+        data: *mut c_void,
+    ) -> *mut hr_blob_t {
+        let state = unsafe { &*data.cast::<State>() };
+        let bytes = if tag == u32::from_be_bytes(*b"name") {
+            &state.name
+        } else if tag == u32::from_be_bytes(*b"ltag") {
+            state.ltag_fetches.fetch_add(1, Ordering::Relaxed);
+            if state.reenter.swap(false, Ordering::Relaxed) {
+                assert_eq!(unsafe { name(face, 259, None) }, "Unicode name");
+            }
+            &state.ltag
+        } else {
+            return ptr::null_mut();
+        };
+        unsafe {
+            hr_blob_create(
+                bytes.as_ptr().cast(),
+                bytes.len() as u32,
+                HR_MEMORY_MODE_DUPLICATE,
+                ptr::null_mut(),
+                None,
+            )
+        }
+    }
+
+    unsafe extern "C" fn destroy(data: *mut c_void) {
+        drop(unsafe { Box::from_raw(data.cast::<State>()) });
+    }
+
+    let mut ltag = Vec::new();
+    for value in [1u32, 0, 2] {
+        ltag.extend(value.to_be_bytes());
+    }
+    for value in [20u16, 5, 25, 2] {
+        ltag.extend(value.to_be_bytes());
+    }
+    ltag.extend(b"en-USen");
+
+    // Repeated queries fetch `ltag` only once.
+    unsafe {
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let state = Box::new(State {
+            name: names(),
+            ltag: ltag.clone(),
+            ltag_fetches: Arc::clone(&fetches),
+            reenter: AtomicBool::new(false),
+        });
+        let face =
+            hr_face_create_for_tables(Some(table), Box::into_raw(state).cast(), Some(destroy));
+        assert_eq!(name(face, 256, None), "Wide Weight");
+        assert_eq!(name(face, 256, Some("en-US")), "Unicode Weight");
+        assert_eq!(name(face, 259, None), "Unicode name");
+        assert_eq!(fetches.load(Ordering::Relaxed), 1);
+        hr_face_destroy(face);
+    }
+
+    // Re-entering `hr_ot_name_get_utf16` from the `ltag` callback does not deadlock.
+    unsafe {
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let state = Box::new(State {
+            name: names(),
+            ltag,
+            ltag_fetches: Arc::clone(&fetches),
+            reenter: AtomicBool::new(true),
+        });
+        let face =
+            hr_face_create_for_tables(Some(table), Box::into_raw(state).cast(), Some(destroy));
+        assert_eq!(name(face, 256, Some("en-US")), "Unicode Weight");
+        assert_eq!(fetches.load(Ordering::Relaxed), 2);
+        assert_eq!(name(face, 259, None), "Unicode name");
+        assert_eq!(fetches.load(Ordering::Relaxed), 2);
+        hr_face_destroy(face);
+    }
+}
+
+#[test]
+fn name_index_breaks_ties_by_order_and_falls_back_across_parents() {
+    let records = [
+        // Equal-score duplicate for (256, "en"): earliest record wins.
+        (3u16, 1u16, 1033u16, 256u16, utf16("First")),
+        (3, 1, 1033, 256, utf16("Second")),
+        // Multi-parent fallback for "zh-hant-tw": `zh` has better score than `zh-hant`.
+        (0, 3, 1, 257, utf16("Hant lower score")),
+        (0, 4, 0, 257, utf16("Zh better score")),
+        // Multi-parent fallback with equal score: earliest record (`zh-hant`) wins.
+        (0, 4, 1, 258, utf16("Hant first")),
+        (0, 4, 0, 258, utf16("Zh second")),
+    ];
+    let mut name_table = Vec::new();
+    for value in [0u16, records.len() as u16, (6 + records.len() * 12) as u16] {
+        name_table.extend(value.to_be_bytes());
+    }
+    let mut storage = Vec::new();
+    for (platform, encoding, language, name_id, bytes) in records {
+        for value in [
+            platform,
+            encoding,
+            language,
+            name_id,
+            bytes.len() as u16,
+            storage.len() as u16,
+        ] {
+            name_table.extend(value.to_be_bytes());
+        }
+        storage.extend(bytes);
+    }
+    name_table.extend(storage);
+
+    let mut ltag = Vec::new();
+    for value in [1u32, 0, 2] {
+        ltag.extend(value.to_be_bytes());
+    }
+    for value in [20u16, 2, 22, 7] {
+        ltag.extend(value.to_be_bytes());
+    }
+    ltag.extend(b"zhzh-Hant");
+
+    unsafe {
+        let face = TableFace::new(vec![
+            (u32::from_be_bytes(*b"name"), name_table),
+            (u32::from_be_bytes(*b"ltag"), ltag),
+        ]);
+        assert_eq!(name(face.0, 256, Some("en")), "First");
+        assert_eq!(name(face.0, 257, Some("zh-Hant-TW")), "Zh better score");
+        assert_eq!(name(face.0, 258, Some("zh-Hant-TW")), "Hant first");
+    }
+}
