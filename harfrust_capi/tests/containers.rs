@@ -741,3 +741,52 @@ fn indexed_set_mutations_match_intset_in_all_inversion_combinations() {
         }
     }
 }
+
+#[test]
+fn fragmented_set_operations_and_inverted_predicates_match_exact_semantics() {
+    unsafe {
+        // Trigger `SetValues::operation` index drop (> 64 stored ranges in `other`).
+        let small = hr_set_create();
+        hr_set_add(small, 1);
+        let (mut first, mut last) = (INVALID, INVALID);
+        assert_eq!(hr_set_next_range(small, &raw mut first, &raw mut last), 1);
+
+        let fragmented = hr_set_create();
+        for i in 0..80u32 {
+            hr_set_add(fragmented, i * 2);
+        }
+        hr_set_union(small, fragmented);
+        assert_eq!(hr_set_get_population(small), 81);
+        assert_eq!(hr_set_has(small, 1), 1);
+        assert_eq!(hr_set_has(small, 158), 1);
+        assert_eq!(hr_set_has(small, 159), 0);
+
+        // Disjoint inverted + plain sets: leapfrog returns 0, including at INVALID - 1.
+        let inv = hr_set_create();
+        hr_set_add_range(inv, 0, 10);
+        hr_set_add(inv, INVALID - 1);
+        hr_set_invert(inv);
+        let plain = hr_set_create();
+        hr_set_add_range(plain, 0, 10);
+        hr_set_add(plain, INVALID - 1);
+        assert_eq!(hr_set_intersects(inv, plain), 0);
+        assert_eq!(hr_set_intersects(plain, inv), 0);
+
+        // Subset checks across all four plain/inverted combinations.
+        let sup_inv = hr_set_create();
+        hr_set_add(sup_inv, 5);
+        hr_set_invert(sup_inv);
+        assert_eq!(hr_set_is_subset(inv, sup_inv), 1);
+        assert_eq!(hr_set_is_subset(sup_inv, inv), 0);
+        assert_eq!(hr_set_is_subset(plain, sup_inv), 0);
+        hr_set_del(plain, 5);
+        assert_eq!(hr_set_is_subset(plain, sup_inv), 1);
+        assert_eq!(hr_set_is_subset(inv, plain), 0);
+
+        hr_set_destroy(sup_inv);
+        hr_set_destroy(plain);
+        hr_set_destroy(inv);
+        hr_set_destroy(fragmented);
+        hr_set_destroy(small);
+    }
+}

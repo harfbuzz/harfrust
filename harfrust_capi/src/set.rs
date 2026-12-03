@@ -292,7 +292,17 @@ impl SetValues {
             // the index and let the next query that needs it rebuild it from
             // the result, at a cost comparable to the replay's.
             let most = index.len().saturating_add(INDEX_REPLAY_SLACK);
-            if other.stored_ranges().nth(most).is_some() {
+            if let Some(other_index) = other.ranges.get() {
+                if other_index.len() > most {
+                    self.ranges.take();
+                } else {
+                    index_operation(
+                        index,
+                        other_index.iter().map(|(&first, &last)| first..=last),
+                        index_op,
+                    );
+                }
+            } else if other.stored_ranges().nth(most).is_some() {
                 self.ranges.take();
             } else {
                 index_operation(index, other.stored_ranges(), index_op);
@@ -755,9 +765,15 @@ pub unsafe extern "C" fn hr_set_is_subset(
     let set = unsafe { object::or_empty(set) };
     // SAFETY: `larger_set` is `NULL`, or live by this function's contract.
     let larger = unsafe { object::or_empty(larger_set) };
-    // Plain sets compare page by page, as HarfBuzz does.
-    if !set.values.is_inverted() && !larger.values.is_inverted() {
+    // Because `HR_SET_VALUE_INVALID` (`u32::MAX`) is never stored in the
+    // underlying `U32Set`, `IntSet::is_subset` agrees with HarfBuzz for
+    // `(plain, plain)`, `(plain, inverted)`, and `(inverted, inverted)`.
+    // Only `(inverted, plain)` disagrees on `u32::MAX`.
+    if !set.values.is_inverted() || larger.values.is_inverted() {
         return set.values.is_subset(&larger.values).into();
+    }
+    if set.values.len() - 1 > larger.values.len() {
+        return 0;
     }
     // An inverted IntSet counts the invalid value as a member. Seek to each
     // range instead of walking `larger_set` up to it, which would make testing
