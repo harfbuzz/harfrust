@@ -2546,7 +2546,7 @@ impl Buffer {
     /// calls only subtract.
     #[inline(always)]
     pub(crate) fn spend_steps(&mut self, count: usize) {
-        debug_assert!(count <= i32::MAX as usize);
+        debug_assert!(i32::try_from(count).is_ok());
         self.paid_steps -= count as isize;
         if self.paid_steps < 0 {
             self.pay_steps();
