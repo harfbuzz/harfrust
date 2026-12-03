@@ -104,9 +104,15 @@ fn compile_slot(font: &ModelFont) -> WasmModuleSlot {
     let Some(bytes) = wasm_table_data(font) else {
         return WasmModuleSlot::Unavailable;
     };
+    // Not a module to show wasmi once it has limits: it would divide by zero.
+    if has_code_without_functions(bytes) {
+        return WasmModuleSlot::Unavailable;
+    }
     // Fuel is what stops a module that does not stop by itself.
     let mut config = wasmi::Config::default();
     config.consume_fuel(true);
+    // Custom sections are never inspected; skip retaining untrusted payloads.
+    config.ignore_custom_sections(true);
     // Fuel and the memory allowance start with the instance. The module is
     // compiled before that, all of it, and what it compiles to is kept for as
     // long as the font is. These limits are what bound that: without them a
@@ -114,10 +120,6 @@ fn compile_slot(font: &ModelFont) -> WasmModuleSlot {
     // two-byte call of one compiles to kilobytes.
     config.enforced_limits(wasmi::EnforcedLimits::strict());
     let engine = Engine::new(&config);
-    // Not a module to show wasmi once it has limits: it would divide by zero.
-    if has_code_without_functions(bytes) {
-        return WasmModuleSlot::Unavailable;
-    }
     match Module::new(&engine, bytes) {
         Ok(module) if can_run(&module) => WasmModuleSlot::Compiled { engine, module },
         _ => WasmModuleSlot::Unavailable,
@@ -163,6 +165,9 @@ fn has_code_without_functions(module: &[u8]) -> bool {
 fn read_leb_u32(bytes: &[u8]) -> Option<(u32, &[u8])> {
     let mut value = 0;
     for (index, byte) in bytes.iter().take(5).enumerate() {
+        if index == 4 && *byte >= 0x10 {
+            return None;
+        }
         value |= u32::from(byte & 0x7F) << (7 * index);
         if byte & 0x80 == 0 {
             return Some((value, bytes.get(index + 1..)?));
