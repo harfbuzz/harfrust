@@ -53208,12 +53208,36 @@ fn hebrew_diacritics_045() {
             "\u{05E9}\u{05C1}",
             "--font-funcs=ot --cluster-level=0 --features=mark=0",
         ),
-        "[shinDot=0+500]"
+        "[shindot=0+0|shin=0+500]"
     );
 }
 
 #[test]
 fn hebrew_diacritics_046() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
+            "\u{05E9}\u{05C1}",
+            "--font-funcs=ot --cluster-level=0 --features=mark[0:2]=0",
+        ),
+        "[shindot=0+0|shin=0+500]"
+    );
+}
+
+#[test]
+fn hebrew_diacritics_047() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
+            "\u{05E9}\u{05C1}\u{05E9}\u{05C1}",
+            "--font-funcs=ot --cluster-level=0 --features=mark[0:2]=0",
+        ),
+        "[shindot=2@200,500+0|shin=2+500|shindot=0+0|shin=0+500]"
+    );
+}
+
+#[test]
+fn hebrew_diacritics_048() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
@@ -53225,19 +53249,19 @@ fn hebrew_diacritics_046() {
 }
 
 #[test]
-fn hebrew_diacritics_047() {
+fn hebrew_diacritics_049() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
             "\u{05E9}\u{05C1}",
             "--font-funcs=ot --cluster-level=1 --features=mark=0",
         ),
-        "[shinDot=0+500]"
+        "[shindot=1+0|shin=0+500]"
     );
 }
 
 #[test]
-fn hebrew_diacritics_048() {
+fn hebrew_diacritics_050() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
@@ -53249,19 +53273,19 @@ fn hebrew_diacritics_048() {
 }
 
 #[test]
-fn hebrew_diacritics_049() {
+fn hebrew_diacritics_051() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
             "\u{05E9}\u{05BC}\u{05C1}",
             "--font-funcs=ot --cluster-level=0 --features=mark=0",
         ),
-        "[shinDageshDot=0+500]"
+        "[dagesh=0+0|shindot=0+0|shin=0+500]"
     );
 }
 
 #[test]
-fn hebrew_diacritics_050() {
+fn hebrew_diacritics_052() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
@@ -53273,19 +53297,19 @@ fn hebrew_diacritics_050() {
 }
 
 #[test]
-fn hebrew_diacritics_051() {
+fn hebrew_diacritics_053() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
             "\u{05E9}\u{05BC}\u{05C1}",
             "--font-funcs=ot --cluster-level=1 --features=mark=0",
         ),
-        "[shinDageshDot=0+500]"
+        "[dagesh=1+0|shindot=1+0|shin=0+500]"
     );
 }
 
 #[test]
-fn hebrew_diacritics_052() {
+fn hebrew_diacritics_054() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
@@ -53297,19 +53321,19 @@ fn hebrew_diacritics_052() {
 }
 
 #[test]
-fn hebrew_diacritics_053() {
+fn hebrew_diacritics_055() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
             "\u{05E9}\u{05C1}\u{05BC}",
             "--font-funcs=ot --cluster-level=0 --features=mark=0",
         ),
-        "[shinDageshDot=0+500]"
+        "[dagesh=0+0|shindot=0+0|shin=0+500]"
     );
 }
 
 #[test]
-fn hebrew_diacritics_054() {
+fn hebrew_diacritics_056() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
@@ -53321,14 +53345,14 @@ fn hebrew_diacritics_054() {
 }
 
 #[test]
-fn hebrew_diacritics_055() {
+fn hebrew_diacritics_057() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
             "\u{05E9}\u{05C1}\u{05BC}",
             "--font-funcs=ot --cluster-level=1 --features=mark=0",
         ),
-        "[shinDageshDot=0+500]"
+        "[dagesh=2+0|shindot=1+0|shin=0+500]"
     );
 }
 

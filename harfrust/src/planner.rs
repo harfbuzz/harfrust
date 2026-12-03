@@ -235,7 +235,7 @@ impl<'a> ShapePlanner<'a> {
             && (!apply_kerx || apply_gpos)
             && (!apply_kern || !has_machine_kerning(self.layout.aat));
 
-        let has_gpos_mark = apply_gpos && ot_map.get_1_mask(Tag::new(b"mark")) != 0;
+        let has_gpos_mark = apply_gpos && self.ot_map.has_feature(Tag::new(b"mark"));
 
         let mut adjust_mark_positioning_when_zeroing =
             !apply_gpos && !apply_kerx && (!apply_kern || !has_cross_kerning(self.layout.aat));
