@@ -1,6 +1,8 @@
 //! The font data and callbacks visible to a shaping operation.
 
+use crate::budget::Budget;
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use core::{mem::size_of, ops::Deref, ptr, slice};
 use read_fonts::tables::cmap::{MapVariant, UvsSubtable};
 use read_fonts::types::GlyphId;
@@ -27,6 +29,7 @@ use read_fonts::model::{
 #[derive(Clone)]
 pub struct ShaperFont<'a, 'f> {
     font: &'a Font,
+    transient_layout: bool,
     ot: OtData<'a>,
     aat: AatData<'a>,
     units_per_em: u16,
@@ -51,6 +54,7 @@ const _: () = {
     fn check_shaper_font_fields(shaper: ShaperFont<'static, 'static>) {
         let ShaperFont {
             font,
+            transient_layout,
             ot,
             aat,
             units_per_em,
@@ -68,6 +72,7 @@ const _: () = {
         } = shaper;
 
         assert_send_sync(font);
+        assert_send_sync(transient_layout);
         assert_send_sync(ot);
         assert_send_sync(aat);
         assert_send_sync(units_per_em);
@@ -87,7 +92,10 @@ const _: () = {
 impl<'a, 'f> ShaperFont<'a, 'f> {
     /// Prepares a font for shaping, reusing its cached layout data.
     pub fn new(font: &'a Font) -> Self {
-        let cached = layout_cache(font);
+        Self::from_cache(font, layout_cache(font))
+    }
+
+    fn from_cache(font: &'a Font, cached: Option<&'a LayoutCache>) -> Self {
         let (ot, aat, apply_trak, cmap_cache, glyph_names) = if let Some(cache) = cached {
             let coords = font.normalized_coords();
             // The default location can select a feature variation too, and
@@ -112,6 +120,7 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
         let scale = Scale::default();
         Self {
             font,
+            transient_layout: cached.is_some_and(|cache| cache.transient_layout),
             ot,
             aat,
             units_per_em: font.units_per_em(),
@@ -125,6 +134,19 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
             scale,
             funcs: None,
         }
+    }
+
+    /// A densely packed collection keeps its full preprocessing allowance for
+    /// the active shape, then releases the derived tables when the call ends.
+    pub(crate) fn with_layout<R>(&self, f: impl FnOnce(&ShaperFont<'_, 'f>) -> R) -> R {
+        if !self.transient_layout {
+            return f(self);
+        }
+        let cache = LayoutCache::new(self.font, false);
+        let mut shaper = ShaperFont::from_cache(self.font, Some(&cache));
+        shaper.scale = self.scale;
+        shaper.funcs = self.funcs;
+        f(&shaper)
     }
 
     /// Returns the currently active normalized coordinates.
@@ -707,6 +729,7 @@ const MAX_CACHED_GLYPH_NAMES: usize = 0x10000;
 
 /// Font-wide layout data shared by shapers at different variation positions.
 pub(crate) struct LayoutCache {
+    pub(crate) transient_layout: bool,
     pub ot: OtCache,
     pub aat: AatCache,
     pub languages: crate::plan::LanguageCache,
@@ -720,13 +743,18 @@ pub(crate) struct LayoutCache {
 }
 
 impl LayoutCache {
-    pub(crate) fn new(font: &Font) -> Self {
+    pub(crate) fn new(font: &Font, transient_layout: bool) -> Self {
         let tables = font.tables();
+        // Plan keys need the script and language tables for the lifetime of
+        // the face. Keep those views and leave lookup and mark-set storage
+        // to the call-scoped cache for densely packed collections.
         let host = crate::font::_font_interop::_table_cache_host(font);
-        let ot = OtCache::new(host.clone());
-        let aat = AatCache::new(host, &ot);
+        let outer = transient_layout.then(|| Arc::new(Budget::new(0, 0)));
+        let ot = OtCache::new(host.clone(), outer.clone());
+        let aat = AatCache::new(host, &ot, outer);
         let apply_trak = tables.trak_data().is_some() && tables.stat_data().is_some();
         Self {
+            transient_layout,
             ot,
             aat,
             languages: crate::plan::LanguageCache::default(),
@@ -739,11 +767,49 @@ impl LayoutCache {
     }
 }
 
+/// A collection may share all of its table bytes across faces. Decide from
+/// the file alone whether every face can keep its usual preprocessing budget.
+/// Bypass retention only, so shape output is independent of the other faces
+/// a caller holds.
+fn transient_collection_layout(font: &Font) -> bool {
+    let read_fonts::model::Source::Blob(blob) = font.source() else {
+        return false;
+    };
+    if !blob.starts_with(b"ttcf") {
+        return false;
+    }
+    let Ok(read_fonts::FileRef::Collection(collection)) = read_fonts::FileRef::new(blob) else {
+        return false;
+    };
+    let count = collection.len() as usize;
+    if count <= 1 {
+        return false;
+    }
+    let tables = font.tables();
+    let bytes = [
+        tables.gsub_data(),
+        tables.gpos_data(),
+        tables.gdef_data(),
+        tables.morx_data(),
+        tables.mort_data(),
+        tables.kern_data(),
+        tables.kerx_data(),
+    ]
+    .into_iter()
+    .flatten()
+    .fold(0usize, |n, data| n.saturating_add(data.len()));
+    // Allow the usual minimum for four small faces. Above that the file's
+    // size, including shared bytes only once (without the single-face cap),
+    // sets the collection allowance.
+    let collection_limit = (blob.len() as u64).saturating_mul(256).max(16 << 20);
+    (Budget::limit_for_table_bytes(bytes) as u64) > collection_limit / count as u64
+}
+
 /// Returns cached layout data, or `None` if the read-fonts interop slot
 /// contains an unexpected type.
 pub(crate) fn layout_cache(font: &Font) -> Option<&LayoutCache> {
     let data = crate::font::_font_interop::_get_or_init_shaping_data(font, || {
-        Box::new(LayoutCache::new(font))
+        Box::new(LayoutCache::new(font, transient_collection_layout(font)))
     });
     let cache = data.downcast_ref::<LayoutCache>()?;
     Some(cache)
@@ -845,6 +911,78 @@ mod tests {
     }
 
     #[test]
+    fn temporary_layout_matches_retained_layout_with_and_without_a_plan() {
+        let font = Font::new(
+            include_bytes!("../benches/fonts/Roboto-Regular.ttf").as_slice(),
+            0,
+        )
+        .unwrap();
+        let cache = LayoutCache::new(&font, true);
+        let retained = ShaperFont::new(&font).with_scale(1234);
+        let transient = ShaperFont::from_cache(&font, Some(&cache)).with_scale(1234);
+        let shape = |shaper: &ShaperFont, plan| {
+            let mut buffer = Buffer::new();
+            buffer.push_str("office AV");
+            buffer.guess_segment_properties();
+            crate::shape(shaper, &mut buffer, crate::ShapeOptions::new().plan(plan)).unwrap();
+            buffer
+        };
+        let expected = shape(&retained, None);
+        let plan = crate::ShapePlan::new(&font, expected.direction(), expected.script(), None, &[]);
+        for result in [shape(&transient, None), shape(&transient, Some(&plan))] {
+            assert_eq!(
+                bytemuck::cast_slice::<_, u8>(result.glyph_infos()),
+                bytemuck::cast_slice::<_, u8>(expected.glyph_infos())
+            );
+            assert_eq!(
+                bytemuck::cast_slice::<_, u8>(result.glyph_positions()),
+                bytemuck::cast_slice::<_, u8>(expected.glyph_positions())
+            );
+        }
+        assert!(cache.ot.gsub.get(0).is_none());
+    }
+
+    #[test]
+    fn transient_collection_layout_distinguishes_normal_and_dense_collections() {
+        let ttf = include_bytes!("../benches/fonts/Roboto-Regular.ttf");
+        // Build a valid TTC header whose `num_faces` entries all point to `ttf`.
+        let make_ttc = |num_faces: u32, extra_padding: usize| {
+            let header_len = 12 + num_faces as usize * 4;
+            let mut buf = Vec::with_capacity(header_len + ttf.len() + extra_padding);
+            buf.extend_from_slice(b"ttcf");
+            buf.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+            buf.extend_from_slice(&num_faces.to_be_bytes());
+            // Copy the SFNT and shift its table offsets by `header_len`.
+            let sfnt_offset = header_len as u32;
+            for _ in 0..num_faces {
+                buf.extend_from_slice(&sfnt_offset.to_be_bytes());
+            }
+            let mut sfnt = ttf.to_vec();
+            let num_tables = u16::from_be_bytes([sfnt[4], sfnt[5]]) as usize;
+            for i in 0..num_tables {
+                let off_pos = 12 + i * 16 + 8;
+                let off = u32::from_be_bytes(sfnt[off_pos..off_pos + 4].try_into().unwrap());
+                sfnt[off_pos..off_pos + 4].copy_from_slice(&(off + sfnt_offset).to_be_bytes());
+            }
+            buf.extend_from_slice(&sfnt);
+            buf.resize(buf.len() + extra_padding, 0);
+            buf
+        };
+
+        // A 5-face collection sized like a real multi-face TTC (~2 MiB total)
+        // must keep persistent layout caching.
+        let normal_ttc = make_ttc(5, 2 << 20);
+        let normal_font = Font::new(normal_ttc, 0).unwrap();
+        assert!(!transient_collection_layout(&normal_font));
+
+        // A densely packed 64-face collection sharing one ~160 KiB font must
+        // switch to call-scoped transient layout caching.
+        let dense_ttc = make_ttc(64, 0);
+        let dense_font = Font::new(dense_ttc, 0).unwrap();
+        assert!(transient_collection_layout(&dense_font));
+    }
+
+    #[test]
     fn cached_table_disposition_skips_missing_tables() {
         let source = FontRef::new(include_bytes!("../benches/fonts/Roboto-Regular.ttf")).unwrap();
         let loads = Arc::new(AtomicUsize::new(0));
@@ -856,7 +994,7 @@ mod tests {
                 .map(|data| Blob::from(data.as_bytes().to_vec()))
         }));
         let font = Font::new(tables, 0).unwrap();
-        let cache = LayoutCache::new(&font);
+        let cache = LayoutCache::new(&font, false);
 
         loads.store(0, Ordering::Relaxed);
         let ot_data = OtData::new(

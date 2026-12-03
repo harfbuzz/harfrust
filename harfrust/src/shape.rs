@@ -47,7 +47,9 @@ fn shape_with_plan(
     options: &ShapeOptions<'_>,
 ) -> Result<(), ShapeError> {
     match plan.shaper {
-        Shaper::Ot => shape_with_font(plan, font, buffer, options.features, options.point_size),
+        Shaper::Ot => font.with_layout(|font| {
+            shape_with_font(plan, font, buffer, options.features, options.point_size)
+        }),
         #[cfg(feature = "wasm")]
         Shaper::Wasm => match crate::wasm::shape(font, buffer, options) {
             Some(result) => result,
@@ -64,7 +66,7 @@ fn shape_with_shaper(
     options: &ShapeOptions<'_>,
 ) -> Option<Result<(), ShapeError>> {
     match shaper {
-        Shaper::Ot => {
+        Shaper::Ot => Some(font.with_layout(|font| {
             let plan = ShapePlan::from_layout(
                 font.layout(),
                 buffer.direction,
@@ -72,14 +74,8 @@ fn shape_with_shaper(
                 buffer.language.as_ref(),
                 options.features,
             );
-            Some(shape_with_font(
-                &plan,
-                font,
-                buffer,
-                options.features,
-                options.point_size,
-            ))
-        }
+            shape_with_font(&plan, font, buffer, options.features, options.point_size)
+        })),
         #[cfg(feature = "wasm")]
         Shaper::Wasm => crate::wasm::shape(font, buffer, options),
     }
