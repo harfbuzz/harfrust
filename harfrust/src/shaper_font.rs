@@ -128,7 +128,19 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
     }
 
     /// Returns the name stored for a glyph in the font, if any.
+    ///
+    /// For SFNT fonts, glyphs past `0xFFFF` have only synthesized names and
+    /// return `None` without consulting `post` or `CFF`.
     pub fn glyph_name(&self, glyph: GlyphId) -> Option<GlyphName> {
+        let index = glyph.to_u32() as usize;
+        if index >= MAX_CACHED_GLYPH_NAMES {
+            // An SFNT font stores no name past the cache, and asking it for
+            // one parses the whole `CFF` top DICT before it finds that out.
+            if matches!(self.font.kind(), Kind::Sfnt(..)) {
+                return None;
+            }
+            return self.font.glyph_name(glyph);
+        }
         // Looking up one name walks the `post` strings or `CFF` charset
         // ranges in front of it, so read them all in one pass the first
         // time a name is asked for.
@@ -141,18 +153,9 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
                         .map(|(_, name)| name)
                         .collect()
                 })
-                .get(glyph.to_u32() as usize)
+                .get(index)
         });
-        cached.cloned().or_else(|| {
-            // An SFNT font stores no name past the cache, and asking it for
-            // one parses the whole `CFF` top DICT before it finds that out.
-            if glyph.to_u32() as usize >= MAX_CACHED_GLYPH_NAMES
-                && matches!(self.font.kind(), Kind::Sfnt(..))
-            {
-                return None;
-            }
-            self.font.glyph_name(glyph)
-        })
+        cached.cloned().or_else(|| self.font.glyph_name(glyph))
     }
 
     /// Maps a character through the configured callbacks.
@@ -903,15 +906,23 @@ mod tests {
 
     #[test]
     fn sfnt_glyphs_past_the_name_cache_are_not_looked_up() {
-        let tables = TableFunction::new(Arc::new(|tag| {
+        let name_table_loads = Arc::new(AtomicUsize::new(0));
+        let loads = name_table_loads.clone();
+        let tables = TableFunction::new(Arc::new(move |tag| {
+            if tag == Tag::new(b"post") || tag == Tag::new(b"CFF ") {
+                loads.fetch_add(1, Ordering::Relaxed);
+            }
             // Version 1.0 and a 24-bit count of 65,537 glyphs.
             (tag == Tag::new(b"MAXP")).then(|| Blob::from(alloc::vec![0, 1, 0, 0, 1, 0, 1]))
         }));
         let font = Font::new(tables, 0).unwrap();
         assert_eq!(font.num_glyphs(), 65_537);
         let shaper = ShaperFont::new(&font);
-        // The last cached glyph and the first one past the cache. The font
-        // has no name for either, and only synthesizes one when asked.
+        // Querying past the cache on a cold ShaperFont must not initialize
+        // the 65,536-entry cache or touch `post`/`CFF `.
+        assert!(shaper.glyph_name(GlyphId::new(0x10000)).is_none());
+        assert_eq!(name_table_loads.load(Ordering::Relaxed), 0);
+        // The last cached glyph is still synthesized through the cache.
         let cached = shaper.glyph_name(GlyphId::new(0xFFFF)).unwrap();
         assert_eq!(cached.as_str(), "gid65535");
         assert!(cached.is_synthesized());
