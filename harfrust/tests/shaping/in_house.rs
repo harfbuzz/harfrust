@@ -5371,6 +5371,18 @@ fn automatic_fractions_007() {
 }
 
 #[test]
+fn automatic_fractions_008() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
+            "\u{0031}\u{2044}\u{0032}\u{0020}\u{0031}\u{2044}\u{0032}",
+            "--no-positions",
+        ),
+        "[one.numr=0|fraction=1|two.small=2|space=3|one.numr=4|fraction=5|two.small=6]"
+    );
+}
+
+#[test]
 fn cluster_001() {
     assert_eq!(
         shape(

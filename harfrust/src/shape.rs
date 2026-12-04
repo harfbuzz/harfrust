@@ -499,15 +499,9 @@ impl OtShapeContext<'_, '_, '_> {
                     end += 1;
                 }
 
+                // A change on either side can extend the digit run or complete it.
+                buffer.unsafe_to_concat(Some(start.saturating_sub(1)), Some((end + 1).min(len)));
                 if start == i || end == i + 1 {
-                    if start == i {
-                        buffer.unsafe_to_concat(Some(start), Some(start + 1));
-                    }
-
-                    if end == i + 1 {
-                        buffer.unsafe_to_concat(Some(end - 1), Some(end));
-                    }
-
                     i += 1;
                     continue;
                 }
