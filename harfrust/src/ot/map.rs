@@ -535,6 +535,13 @@ impl<'a> OtMapBuilder<'a> {
         for (info, language_feature_index) in
             self.feature_infos.iter().zip(language_feature_indices)
         {
+            // Required lookups keep their stage even when the optional mask is disabled.
+            for table_index in LayoutTableKind::iter() {
+                if required_tag[table_index] == Some(info.tag) {
+                    required_stage[table_index] = info.stage[table_index];
+                }
+            }
+
             let bits_needed = if info.flags & F_GLOBAL != 0 && info.max_value == 1 {
                 // Uses the global bit.
                 0
@@ -554,10 +561,6 @@ impl<'a> OtMapBuilder<'a> {
             let mut feature_index = [None; 2];
 
             for (table_index, _) in self.layout.ot.layout_tables() {
-                if required_tag[table_index] == Some(info.tag) {
-                    required_stage[table_index] = info.stage[table_index];
-                }
-
                 if let Some(idx) = language_feature_index[table_index] {
                     feature_index[table_index] = Some(idx);
                     found = true;

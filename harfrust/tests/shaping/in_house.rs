@@ -3711,6 +3711,18 @@ fn arabic_feature_order_004() {
 }
 
 #[test]
+fn arabic_feature_order_005() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/88f7fa4db173cb817a951efd3f9813d2dcf3e8dd.ttf",
+            "\u{0628}",
+            "--features=rlig=0",
+        ),
+        "[a.two=0+500]"
+    );
+}
+
+#[test]
 fn arabic_like_joining_001() {
     assert_eq!(
         shape(
