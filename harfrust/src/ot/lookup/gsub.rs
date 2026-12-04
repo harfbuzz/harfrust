@@ -270,7 +270,7 @@ fn apply_alternate_set(ctx: &mut ApplyContext, alternates: Uints) -> Option<()> 
     // This breaks if two features enable the lookup together.
     let mut alt_index = (lookup_mask & glyph_mask) >> lookup_mask.trailing_zeros();
     // The maximum value picks a random alternate under the `rand` feature.
-    if alt_index == OtMap::MAX_VALUE && ctx.random {
+    if alt_index == OtMap::RANDOM_VALUE && ctx.random {
         // Changing the random state makes every position unsafe to break.
         ctx.buffer.unsafe_to_break(Some(0), Some(ctx.buffer.len));
         alt_index = ctx.random_number() % alternates.len() as u32 + 1;

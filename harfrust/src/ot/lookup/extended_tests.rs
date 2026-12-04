@@ -459,8 +459,8 @@ fn alternate_subst2_uses_feature_values_to_select_wide_glyphs() {
     }
 
     let output = apply_subtable_configured(3, true, &subtable, &[65536], |ctx| {
-        ctx.set_lookup_mask(map::OtMap::MAX_VALUE);
-        ctx.buffer.glyph_infos_mut()[0].mask = map::OtMap::MAX_VALUE;
+        ctx.set_lookup_mask(map::OtMap::RANDOM_VALUE);
+        ctx.buffer.glyph_infos_mut()[0].mask = map::OtMap::RANDOM_VALUE;
         ctx.random = true;
     });
     // The initial random state yields 48271, so choose the second alternate.

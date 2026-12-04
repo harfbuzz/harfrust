@@ -60413,6 +60413,54 @@ fn simple_023() {
 }
 
 #[test]
+fn simple_024() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf",
+            "\u{0061}\u{0061}",
+            "--features=salt=257",
+        ),
+        "[a=0+500|a=1+500]"
+    );
+}
+
+#[test]
+fn simple_025() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/decb3f12c75796a115ff2e1f1c40010b1e881a85.ttf",
+            "\u{0061}\u{0061}",
+            "--features=salt=257",
+        ),
+        "[a.two=0+500|a.two=1+500]"
+    );
+}
+
+#[test]
+fn simple_026() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/decb3f12c75796a115ff2e1f1c40010b1e881a85.ttf",
+            "\u{0061}\u{0061}",
+            "--features=salt[1:2]=257",
+        ),
+        "[a=0+500|a.two=1+500]"
+    );
+}
+
+#[test]
+fn simple_027() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/decb3f12c75796a115ff2e1f1c40010b1e881a85.ttf",
+            "\u{0061}\u{0061}",
+            "--features=salt[1:2]=65537",
+        ),
+        "[a=0+500|a=1+500]"
+    );
+}
+
+#[test]
 fn sinhala_001() {
     assert_eq!(
         shape(

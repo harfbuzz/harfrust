@@ -112,7 +112,7 @@ impl<'a> ShapePlanner<'a> {
 
         // Random!
         self.ot_map
-            .enable_feature(Tag::new(b"rand"), F_RANDOM, OtMap::MAX_VALUE);
+            .enable_feature(Tag::new(b"rand"), F_RANDOM, OtMap::RANDOM_VALUE);
 
         // Tracking.  We enable dummy feature here just to allow disabling
         // AAT 'trak' table using features.

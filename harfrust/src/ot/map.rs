@@ -13,7 +13,7 @@ use read_fonts::tables::layout::{store_deltas, LookupVariations};
 use read_fonts::types::F2Dot14;
 
 // TODO: Remove once MSRV is 1.80+
-use core::mem::{size_of, size_of_val};
+use core::mem::size_of;
 
 pub struct OtMap {
     pub(crate) languages: ResolvedLanguages,
@@ -102,8 +102,9 @@ pub struct StageMap {
 pub type PauseFn = fn(&ShapePlan, &ShaperFont<'_, '_>, &mut Buffer) -> Option<bool>;
 
 impl OtMap {
-    pub const MAX_BITS: u32 = 8;
-    pub const MAX_VALUE: u32 = (1 << Self::MAX_BITS) - 1;
+    pub const RANDOM_VALUE: u32 = 255;
+    // One past the largest possible AlternateSet.
+    pub const MAX_VALUE: u32 = 65536;
 
     #[inline]
     pub fn found_script(&self, table_index: LayoutTableKind) -> bool {
@@ -437,6 +438,7 @@ impl<'a> OtMapBuilder<'a> {
     #[inline]
     pub fn add_feature(&mut self, tag: Tag, flags: MapFeatureFlags, value: u32) {
         if !tag.is_null() {
+            let value = value.min(OtMap::MAX_VALUE);
             let seq = self.feature_infos.len();
             self.feature_infos.push(FeatureInfo {
                 tag,
@@ -539,10 +541,7 @@ impl<'a> OtMapBuilder<'a> {
                 // Uses the global bit.
                 0
             } else {
-                // Limit bits per feature.
-                let v = info.max_value;
-                let num_bits = 8 * size_of_val(&v) as u32 - v.leading_zeros();
-                OtMap::MAX_BITS.min(num_bits)
+                u32::BITS - info.max_value.leading_zeros()
             };
 
             if info.max_value == 0 || next_bit + bits_needed > GLOBAL_BIT_SHIFT {

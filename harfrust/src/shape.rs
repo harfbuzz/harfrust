@@ -448,7 +448,7 @@ impl OtShapeContext<'_, '_, '_> {
                     continue;
                 }
                 self.buffer.set_masks(
-                    feature.value << shift,
+                    feature.value.min(map::OtMap::MAX_VALUE) << shift,
                     mask,
                     feature.start,
                     feature.end,
