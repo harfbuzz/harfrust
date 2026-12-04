@@ -128,9 +128,8 @@ and that instance gets:
   module can create 256 faces and fonts.
 - **Buffer length.** The per-text limits that HarfBuzz installs around every
   shaper: 512 items for each item the module was given, and never fewer than
-  65536. `buffer_set_contents` refuses a longer buffer. `shape_with` puts the
-  limits back afterwards, because the OpenType shaper it delegates to resets
-  them on its way out.
+  65536. `buffer_set_contents` refuses a longer buffer. Nested OpenType shaping shares
+  the original length limit and remaining operation budget.
 
 A module that runs out of fuel traps, and `shape` returns
 `ShapeError::WasmShapingFailed`. A request for more memory than the allowance
