@@ -183,7 +183,16 @@ impl<'a> ShapePlanner<'a> {
         let has_frac = frac_mask != 0 || (numr_mask != 0 && dnom_mask != 0);
 
         let rtlm_mask = ot_map.get_1_mask(Tag::new(b"rtlm"));
-        let has_vert = ot_map.get_1_mask(Tag::new(b"vert")) != 0;
+        // The Unicode vertical fallback depends on whether the font has 'vert'
+        // anywhere in its feature lists, even when the user disables it.
+        let vert_tag = Tag::new(b"vert");
+        let has_vert = self.direction.is_vertical()
+            && (ot_map.get_1_mask(vert_tag) != 0
+                || self
+                    .layout
+                    .ot
+                    .layout_tables()
+                    .any(|(_, table)| table.feature_index(vert_tag).is_some()));
 
         let horizontal = self.direction.is_horizontal();
         let kern_tag = if horizontal {

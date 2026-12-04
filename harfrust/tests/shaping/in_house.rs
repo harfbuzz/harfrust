@@ -59489,6 +59489,42 @@ fn rotation_004() {
 }
 
 #[test]
+fn rotation_005() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/2681c1c72d6484ed3410417f521b1b819b4e2392.ttf",
+            "\u{3008}",
+            "--no-clusters --no-positions --direction=t --features=vert=0",
+        ),
+        "[uniFE3F]"
+    );
+}
+
+#[test]
+fn rotation_006() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/ed04581d30658946a8e7e3e92f05e7c17673d30a.ttf",
+            "\u{3008}",
+            "--no-clusters --no-positions --direction=t --features=vert=0",
+        ),
+        "[uni3008]"
+    );
+}
+
+#[test]
+fn rotation_007() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/ed04581d30658946a8e7e3e92f05e7c17673d30a.ttf",
+            "\u{3008}\u{3008}",
+            "--no-clusters --no-positions --direction=t --features=vert[0:1]=0",
+        ),
+        "[uni3008|uniFE3F]"
+    );
+}
+
+#[test]
 fn sara_am_001() {
     assert_eq!(
         shape(
