@@ -52430,6 +52430,18 @@ fn hangul_calt_005() {
 }
 
 #[test]
+fn hangul_calt_006() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/600387433d01cd5799e421dad6510a54c862f56b.ttf",
+            "\u{1100}\u{1100}\u{003D}\u{003E}",
+            "--features=calt[0:2]=1,calt=1,calt[2:4]=0",
+        ),
+        "[jamoL=0+600|jamoL=1+600|equal=2+600|greater=3+600]"
+    );
+}
+
+#[test]
 fn hangul_jamo_001() {
     assert_eq!(
         shape(
@@ -59477,6 +59489,42 @@ fn rotation_004() {
 }
 
 #[test]
+fn rotation_005() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/2681c1c72d6484ed3410417f521b1b819b4e2392.ttf",
+            "\u{3008}",
+            "--no-clusters --no-positions --direction=t --features=vert=0",
+        ),
+        "[uniFE3F]"
+    );
+}
+
+#[test]
+fn rotation_006() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/ed04581d30658946a8e7e3e92f05e7c17673d30a.ttf",
+            "\u{3008}",
+            "--no-clusters --no-positions --direction=t --features=vert=0",
+        ),
+        "[uni3008]"
+    );
+}
+
+#[test]
+fn rotation_007() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/ed04581d30658946a8e7e3e92f05e7c17673d30a.ttf",
+            "\u{3008}\u{3008}",
+            "--no-clusters --no-positions --direction=t --features=vert[0:1]=0",
+        ),
+        "[uni3008|uniFE3F]"
+    );
+}
+
+#[test]
 fn sara_am_001() {
     assert_eq!(
         shape(
@@ -60337,6 +60385,30 @@ fn simple_021() {
             "--features=ss01[1:] --font-size=2000 --no-glyph-names",
         ),
         "[1=0+1000|2=1+1020]"
+    );
+}
+
+#[test]
+fn simple_022() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf",
+            "\u{0061}\u{0061}\u{0061}",
+            "--features=salt[0:1]=2,salt=1,salt[2:3]=0",
+        ),
+        "[a.one=0+500|a.one=1+500|a=2+500]"
+    );
+}
+
+#[test]
+fn simple_023() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf",
+            "\u{0061}\u{0061}\u{0061}",
+            "--features=salt[0:1]=1,salt=0,salt[2:3]=2",
+        ),
+        "[a=0+500|a=1+500|a.two=2+500]"
     );
 }
 
