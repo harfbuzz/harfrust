@@ -168,6 +168,8 @@ pub fn apply_layout_table<T: LayoutTable>(
         font,
     );
 
+    ctx.feature_mask_starts = plan.ot_map.feature_mask_starts;
+
     for (stage_index, stage) in plan.ot_map.stages(T::KIND).iter().enumerate() {
         if let Some(table) = table {
             for lookup_map in plan.ot_map.stage_lookups(T::KIND, stage_index) {

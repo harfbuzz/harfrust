@@ -52358,6 +52358,42 @@ fn feature_masks_002() {
 }
 
 #[test]
+fn feature_masks_003() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/714ae2126ce5c1fb5bf246cc3ada72e9683cba15.ttf",
+            "\u{0061}\u{0061}",
+            "--features=salt[0:1]=1,ss01[1:2]=1",
+        ),
+        "[a.one=0+500|a.one=1+500]"
+    );
+}
+
+#[test]
+fn feature_masks_004() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/714ae2126ce5c1fb5bf246cc3ada72e9683cba15.ttf",
+            "\u{0061}\u{0061}",
+            "--features=salt[0:1]=2,ss01[1:2]=2",
+        ),
+        "[a.two=0+500|a.two=1+500]"
+    );
+}
+
+#[test]
+fn feature_masks_005() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/714ae2126ce5c1fb5bf246cc3ada72e9683cba15.ttf",
+            "\u{0061}\u{0061}",
+            "--features=salt[0:2]=2,ss01[0:2]=1",
+        ),
+        "[a.two=0+500|a.two=1+500]"
+    );
+}
+
+#[test]
 fn glyph_props_no_gdef_001() {
     assert_eq!(
         shape(

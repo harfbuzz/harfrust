@@ -18,6 +18,7 @@ use core::mem::{size_of, size_of_val};
 pub struct OtMap {
     pub(crate) languages: ResolvedLanguages,
     global_mask: Mask,
+    pub(crate) feature_mask_starts: Mask,
     features: Vec<FeatureMap>,
     lookups: [Vec<LookupMap>; 2],
     stages: [Vec<StageMap>; 2],
@@ -506,6 +507,9 @@ impl<'a> OtMapBuilder<'a> {
         OtMap {
             languages: self.languages,
             global_mask,
+            feature_mask_starts: features
+                .iter()
+                .fold(GLOBAL_BIT_MASK, |bits, f| bits | f.one_mask),
             features,
             lookups,
             stages,

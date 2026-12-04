@@ -878,6 +878,7 @@ pub struct ApplyContext<'a, 'f, 'c> {
     font_lifetimes: core::marker::PhantomData<(&'f (), &'c ())>,
     pub buffer: &'a mut Buffer,
     lookup_mask: Mask,
+    pub(crate) feature_mask_starts: Mask,
     pub per_syllable: bool,
     pub lookup_index: u16,
     pub lookup_props: u32,
@@ -915,6 +916,7 @@ impl<'a, 'f, 'c> ApplyContext<'a, 'f, 'c> {
             #[cfg(feature = "tracing")]
             font,
             lookup_mask: 1,
+            feature_mask_starts: 0,
             per_syllable: false,
             lookup_index: u16::MAX,
             lookup_props: u32::MAX,
