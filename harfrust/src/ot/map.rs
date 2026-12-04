@@ -36,7 +36,6 @@ pub struct FeatureMap {
     mask: Mask,
     // mask for value=1, for quick access
     one_mask: Mask,
-    needs_fallback: bool,
     is_global: bool,
     auto_zwnj: bool,
     auto_zwj: bool,
@@ -141,13 +140,6 @@ impl OtMap {
         self.features
             .binary_search_by_key(&feature_tag, |f| f.tag)
             .is_ok_and(|idx| self.features[idx].is_global)
-    }
-
-    #[inline]
-    pub fn needs_fallback(&self, feature_tag: Tag) -> bool {
-        self.features
-            .binary_search_by_key(&feature_tag, |f| f.tag)
-            .is_ok_and(|idx| self.features[idx].needs_fallback)
     }
 
     #[inline]
@@ -419,6 +411,15 @@ impl<'a> OtMapBuilder<'a> {
         for (table_index, table) in self.layout.ot.layout_tables() {
             if let Some(script_index) = self.languages.script_index[table_index] {
                 if table
+                    .get_required_language_feature(
+                        script_index,
+                        self.languages.lang_index[table_index],
+                    )
+                    .is_some_and(|(_, required_tag)| required_tag == tag)
+                {
+                    return true;
+                }
+                if table
                     .find_language_feature(
                         script_index,
                         self.languages.lang_index[table_index],
@@ -596,7 +597,6 @@ impl<'a> OtMapBuilder<'a> {
                 shift,
                 mask,
                 one_mask: (1 << shift) & mask,
-                needs_fallback: !found,
                 is_global: info.flags & F_GLOBAL != 0,
                 auto_zwnj: info.flags & F_MANUAL_ZWNJ == 0,
                 auto_zwj: info.flags & F_MANUAL_ZWJ == 0,
