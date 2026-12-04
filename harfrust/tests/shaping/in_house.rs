@@ -3711,6 +3711,18 @@ fn arabic_fallback_shaping_022() {
 }
 
 #[test]
+fn arabic_fallback_shaping_023() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/TradArabicTest.ttf",
+            "\u{0628}\u{0628}\u{0628}",
+            "--features=init=0,init[2:3]=1 --no-positions",
+        ),
+        "[inbaa=2|midbaa=1|baa=0]"
+    );
+}
+
+#[test]
 fn arabic_feature_order_001() {
     assert_eq!(
         shape(
@@ -5415,6 +5427,54 @@ fn automatic_fractions_007() {
             "--direction=l",
         ),
         "[fraction=0+252|uni0664=1+1200|uni0665=2+1200|uni0666=3+1200]"
+    );
+}
+
+#[test]
+fn automatic_fractions_008() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/88f141f8370818ba43a9e724248f278667d76462.ttf",
+            "\u{0031}\u{2044}\u{0032}\u{0020}\u{0031}\u{2044}\u{0032}",
+            "--features=frac=0,frac[4:7]=1 --no-positions",
+        ),
+        "[one=0|fraction=1|two=2|space=3|one.frac=4|fraction=5|two.frac=6]"
+    );
+}
+
+#[test]
+fn automatic_fractions_009() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/88f141f8370818ba43a9e724248f278667d76462.ttf",
+            "\u{0031}\u{2044}\u{0032}",
+            "--features=frac=2 --no-positions",
+        ),
+        "[one.alt=0|fraction=1|two.alt=2]"
+    );
+}
+
+#[test]
+fn automatic_fractions_010() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
+            "\u{0031}\u{0031}\u{2044}\u{0032}",
+            "--features=numr=0,numr[1:2]=1 --no-positions",
+        ),
+        "[one=0|one.numr=1|fraction=2|two.small=3]"
+    );
+}
+
+#[test]
+fn automatic_fractions_011() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
+            "\u{0031}\u{2044}\u{0032}\u{0032}",
+            "--features=dnom=0,dnom[3:4]=1 --no-positions",
+        ),
+        "[one.numr=0|fraction=1|two=2|two.small=3]"
     );
 }
 

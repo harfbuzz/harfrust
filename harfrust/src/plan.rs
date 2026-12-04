@@ -28,6 +28,7 @@ pub struct ShapePlan {
     pub(crate) aat_map: AatMap,
     pub(crate) data: Option<Box<dyn Any + Send + Sync>>,
 
+    pub(crate) user_global_mask: Mask,
     pub(crate) frac_mask: Mask,
     pub(crate) numr_mask: Mask,
     pub(crate) dnom_mask: Mask,

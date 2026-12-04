@@ -295,7 +295,7 @@ pub fn data_create_arabic(plan: &ShapePlan) -> ArabicShapePlan {
 
     let mut mask_array = [0; ARABIC_FEATURES.len() + 1];
     for i in 0..ARABIC_FEATURES.len() {
-        mask_array[i] = plan.ot_map.get_1_mask(ARABIC_FEATURES[i]);
+        mask_array[i] = plan.ot_map.get_1_mask(ARABIC_FEATURES[i]) & !plan.user_global_mask;
     }
 
     ArabicShapePlan {
