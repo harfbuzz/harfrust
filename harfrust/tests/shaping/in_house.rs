@@ -3702,18 +3702,6 @@ fn arabic_fallback_shaping_021() {
 fn arabic_fallback_shaping_022() {
     assert_eq!(
         shape(
-            "tests/fonts/in-house/76d3843df21879389defb776d64c9397530d5f33.ttf",
-            "\u{0628}\u{0628}\u{0628}",
-            "--language=ur --no-positions",
-        ),
-        "[beh=2|beh=1|beh=0]"
-    );
-}
-
-#[test]
-fn arabic_fallback_shaping_023() {
-    assert_eq!(
-        shape(
             "tests/fonts/in-house/TradArabicTest.ttf",
             "\u{0628}\u{0628}\u{0628}",
             "--features=init=0,init[2:3]=1 --no-positions",

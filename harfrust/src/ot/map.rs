@@ -411,15 +411,6 @@ impl<'a> OtMapBuilder<'a> {
         for (table_index, table) in self.layout.ot.layout_tables() {
             if let Some(script_index) = self.languages.script_index[table_index] {
                 if table
-                    .get_required_language_feature(
-                        script_index,
-                        self.languages.lang_index[table_index],
-                    )
-                    .is_some_and(|(_, required_tag)| required_tag == tag)
-                {
-                    return true;
-                }
-                if table
                     .find_language_feature(
                         script_index,
                         self.languages.lang_index[table_index],
