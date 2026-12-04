@@ -499,8 +499,12 @@ impl OtShapeContext<'_, '_, '_> {
                     end += 1;
                 }
 
-                // A change on either side can extend the digit run or complete it.
-                buffer.unsafe_to_concat(Some(start.saturating_sub(1)), Some((end + 1).min(len)));
+                // Include the boundary after the run in input order.
+                if buffer.direction == self.target_direction {
+                    buffer.unsafe_to_concat(Some(start), Some((end + 1).min(len)));
+                } else {
+                    buffer.unsafe_to_concat(Some(start.saturating_sub(1)), Some(end));
+                }
                 if start == i || end == i + 1 {
                     i += 1;
                     continue;
