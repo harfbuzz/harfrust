@@ -478,6 +478,16 @@ impl<'a> OtMapBuilder<'a> {
         self.current_stage[table_index] += 1;
     }
 
+    pub fn required_feature(&self, table: LayoutTableKind) -> Option<(u16, Tag)> {
+        self.layout
+            .ot
+            .layout_table(table)?
+            .get_required_language_feature(
+                self.languages.script_index[table]?,
+                self.languages.lang_index[table],
+            )
+    }
+
     pub fn compile(&mut self) -> OtMap {
         // We default to applying required feature in stage 0.  If the required
         // feature has a tag that is known to the shaper, we apply required feature
@@ -485,13 +495,10 @@ impl<'a> OtMapBuilder<'a> {
         let mut required_index = [None; 2];
         let mut required_tag = [None; 2];
 
-        for (table_index, table) in self.layout.ot.layout_tables() {
-            if let Some(script) = self.languages.script_index[table_index] {
-                let lang = self.languages.lang_index[table_index];
-                if let Some((idx, tag)) = table.get_required_language_feature(script, lang) {
-                    required_index[table_index] = Some(idx);
-                    required_tag[table_index] = Some(tag);
-                }
+        for table_index in LayoutTableKind::iter() {
+            if let Some((idx, tag)) = self.required_feature(table_index) {
+                required_index[table_index] = Some(idx);
+                required_tag[table_index] = Some(tag);
             }
         }
 
