@@ -414,15 +414,39 @@ impl OtShapeContext<'_, '_, '_> {
             func(self.plan, self.font, self.buffer);
         }
 
+        let Some(first_range) = self
+            .features
+            .iter()
+            .position(|feature| !feature.is_global())
+        else {
+            return;
+        };
+        let features = &self.features[first_range..];
+
+        // Global values are already in the default mask. For each private mask,
+        // only ranges after its last global request can change that default.
+        let mut last_global = [0; Mask::BITS as usize];
+        for (i, feature) in features.iter().enumerate().skip(1) {
+            if feature.is_global() {
+                let (mask, shift) = self.plan.ot_map.get_mask(feature.tag);
+                if mask != 0 {
+                    last_global[shift as usize] = i;
+                }
+            }
+        }
+
         // For large inputs, detect cluster order on the first applicable range.
         let mut cluster_order = if self.features.len() >= 4 && self.buffer.len >= 64 {
             None
         } else {
             Some(ClusterOrder::Unsorted)
         };
-        for feature in self.features {
+        for (i, feature) in features.iter().enumerate() {
             if !feature.is_global() && !self.plan.ot_map.is_global(feature.tag) {
                 let (mask, shift) = self.plan.ot_map.get_mask(feature.tag);
+                if i < last_global[shift as usize] {
+                    continue;
+                }
                 self.buffer.set_masks(
                     feature.value << shift,
                     mask,
