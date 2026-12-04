@@ -196,7 +196,7 @@ pub fn apply_layout_table<T: LayoutTable>(
                     ctx.auto_zwj = lookup_map.auto_zwj;
                     ctx.auto_zwnj = lookup_map.auto_zwnj;
 
-                    ctx.random = lookup_map.random;
+                    ctx.random_shift = lookup_map.random_shift;
                     ctx.per_syllable = lookup_map.per_syllable;
 
                     apply_string::<T>(&mut ctx, lookup);

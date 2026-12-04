@@ -286,7 +286,7 @@ fn apply_alternate_set(ctx: &mut ApplyContext, alternates: Uints) -> Option<()> 
     }
     let mut alt_index = value >> shift;
     // The maximum value picks a random alternate under the `rand` feature.
-    if alt_index == OtMap::MAX_VALUE && ctx.random {
+    if alt_index == OtMap::MAX_VALUE && shift == u32::from(ctx.random_shift) {
         // Changing the random state makes every position unsafe to break.
         ctx.buffer.unsafe_to_break(Some(0), Some(ctx.buffer.len));
         alt_index = ctx.random_number() % alternates.len() as u32 + 1;

@@ -59439,6 +59439,18 @@ fn rand_003() {
 }
 
 #[test]
+fn rand_004() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/0c75a1caeb1249121443209e93ead4e953aa0436.ttf",
+            "\u{0061}\u{0061}",
+            "--features=rand[0:1]=0,salt[0:1]=255",
+        ),
+        "[a=0+500|a.two=1+500]"
+    );
+}
+
+#[test]
 fn reverse_sub_001() {
     assert_eq!(
         shape(

@@ -63,7 +63,7 @@ pub struct LookupMap {
     // TODO: to bitflags
     pub auto_zwnj: bool,
     pub auto_zwj: bool,
-    pub random: bool,
+    pub random_shift: u8,
     pub mask: Mask,
     pub per_syllable: bool,
     #[cfg(feature = "tracing")]
@@ -277,6 +277,7 @@ struct LookupCollector {
 struct MergedLookup {
     position: usize,
     mask: Mask,
+    random_shift: u8,
     auto_zwnj: bool,
     auto_zwj: bool,
 }
@@ -286,6 +287,7 @@ impl LookupCollector {
         let unused = MergedLookup {
             position: usize::MAX,
             mask: 0,
+            random_shift: u8::MAX,
             auto_zwnj: true,
             auto_zwj: true,
         };
@@ -310,6 +312,7 @@ impl LookupCollector {
                     *first = lookup;
                 }
                 merged.mask |= lookup.mask;
+                merged.random_shift = merged.random_shift.min(lookup.random_shift);
                 merged.auto_zwnj &= lookup.auto_zwnj;
                 merged.auto_zwj &= lookup.auto_zwj;
             }
@@ -317,6 +320,7 @@ impl LookupCollector {
                 *merged = MergedLookup {
                     position: self.lookups.len(),
                     mask: lookup.mask,
+                    random_shift: lookup.random_shift,
                     auto_zwnj: lookup.auto_zwnj,
                     auto_zwj: lookup.auto_zwj,
                 };
@@ -332,6 +336,7 @@ impl LookupCollector {
         for lookup in stage.iter_mut() {
             let merged = self.merged[usize::from(lookup.index)];
             lookup.mask = merged.mask;
+            lookup.random_shift = merged.random_shift;
             lookup.auto_zwnj = merged.auto_zwnj;
             lookup.auto_zwj = merged.auto_zwj;
         }
@@ -811,7 +816,11 @@ impl<'a> OtMapBuilder<'a> {
                 index,
                 auto_zwnj,
                 auto_zwj,
-                random,
+                random_shift: if random {
+                    mask.trailing_zeros() as u8
+                } else {
+                    u8::MAX
+                },
                 mask,
                 per_syllable,
                 #[cfg(feature = "tracing")]
