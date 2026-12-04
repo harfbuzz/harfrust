@@ -102,9 +102,10 @@ pub struct StageMap {
 pub type PauseFn = fn(&ShapePlan, &ShaperFont<'_, '_>, &mut Buffer) -> Option<bool>;
 
 impl OtMap {
-    pub const RANDOM_VALUE: u32 = 255;
+    // The rand sentinel.
+    pub const MAX_VALUE: u32 = 255;
     // One past the largest possible AlternateSet.
-    pub const MAX_VALUE: u32 = 65536;
+    pub const OUT_OF_RANGE: u32 = 65536;
 
     #[inline]
     pub fn found_script(&self, table_index: LayoutTableKind) -> bool {
@@ -438,7 +439,7 @@ impl<'a> OtMapBuilder<'a> {
     #[inline]
     pub fn add_feature(&mut self, tag: Tag, flags: MapFeatureFlags, value: u32) {
         if !tag.is_null() {
-            let value = value.min(OtMap::MAX_VALUE);
+            let value = value.min(OtMap::OUT_OF_RANGE);
             let seq = self.feature_infos.len();
             self.feature_infos.push(FeatureInfo {
                 tag,
