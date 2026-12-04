@@ -62465,6 +62465,18 @@ fn use_generic_bases_007() {
 }
 
 #[test]
+fn use_generic_bases_008() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/cd6d3acbc05646cc3057170cc388df04c7567e05.ttf",
+            "\u{1B13}",
+            "--features=init=1,salt=2",
+        ),
+        "[a.one=0+500]"
+    );
+}
+
+#[test]
 fn use_indic3_001() {
     assert_eq!(
         shape(
