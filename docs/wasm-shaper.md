@@ -140,10 +140,12 @@ The font falls back to the OpenType shaper only for what the host can tell
 before any guest code runs: no `Wasm` table, a table that is not a module or
 uses a feature the engine lacks, no `shape` export with the ABI's signature, no
 exported `memory`, or an import that is not a function. Those are checked once,
-when the module is compiled for the font's cache. Everything after that point —
-a start function that traps or does not return, a `shape` call that traps or
-returns zero, a `shape_plan_create` that traps — has already run guest code, so
-it fails the shaping instead of silently leaving the buffer to OpenType.
+when the module is compiled for the font's cache. Compilation uses wasmi's
+strict module limits, including limits on function counts and signature sizes.
+Everything after that point — a start function that traps or does not return,
+a `shape` call that traps or returns zero, a `shape_plan_create` that traps —
+has already run guest code, so it fails the shaping instead of silently
+leaving the buffer to OpenType.
 
 The numbers are those of HarfBuzz's WebAssembly shaper (`hb-limits.hh`), with
 the fuel per item scaled by one and a half: wasmi takes 1.1 to 1.4 times as

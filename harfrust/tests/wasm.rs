@@ -1181,3 +1181,32 @@ fn wasm_shaper_reuses_freed_blocks() {
     assert!(pages > 1, "the host did not allocate");
     assert!(pages <= 8, "the host took {pages} pages for one outline");
 }
+
+#[test]
+fn wasm_shaper_rejects_empty_code_section_and_strict_limit_violations() {
+    // Malformed module: code section (id 10) claims size 2000 with count 0.
+    // Without `has_code_without_functions`, wasmi 0.41 divides by zero.
+    let mut div_zero_wasm = vec![0x00, b'a', b's', b'm', 1, 0, 0, 0];
+    div_zero_wasm.push(10); // CODE_SECTION
+    div_zero_wasm.extend_from_slice(&[0xD0, 0x0F]); // LEB128(2000)
+    div_zero_wasm.push(0); // count = 0
+    let data = add_table(ROBOTO, *b"Wasm", &div_zero_wasm);
+    // Rejected at compilation time, so shaping falls back to OpenType cleanly.
+    let buffer = shape_text(data, "abc", &[]);
+    assert_eq!(buffer.len(), 3);
+
+    // Module exceeding `EnforcedLimits::strict()` (> 32 function parameters)
+    // is also rejected at compilation time and falls back to OpenType.
+    let params = " (param i32)".repeat(40);
+    let too_many_params = format!(
+        r#"(module
+          (memory (export "memory") 1)
+          (func $wide {params})
+          (func (export "shape") (param i32 i32 i32 i32 i32) (result i32)
+            (i32.const 0)))"#
+    );
+    let wasm = wat::parse_str(&too_many_params).unwrap();
+    let data = add_table(ROBOTO, *b"Wasm", &wasm);
+    let buffer = shape_text(data, "abc", &[]);
+    assert_eq!(buffer.len(), 3);
+}
