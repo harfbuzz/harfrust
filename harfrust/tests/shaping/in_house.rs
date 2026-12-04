@@ -53839,6 +53839,30 @@ fn indic_joiners_008() {
 }
 
 #[test]
+fn indic_joiners_009() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b5b3fc15f6af6caa5d1b460832583d24d55faff1.ttf",
+            "\u{0915}\u{094D}\u{200C}",
+            "--features=half=1",
+        ),
+        "[a.one=0+500|f=0+500|space=2+0]"
+    );
+}
+
+#[test]
+fn indic_joiners_010() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b5b3fc15f6af6caa5d1b460832583d24d55faff1.ttf",
+            "\u{0915}\u{094D}\u{200C}",
+            "--features=half=0",
+        ),
+        "[a.one=0+500|f=0+500|space=2+0]"
+    );
+}
+
+#[test]
 fn indic_malayalam_dot_reph_001() {
     assert_eq!(
         shape(
