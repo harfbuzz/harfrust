@@ -11,7 +11,7 @@ pub struct Feature {
     /// OpenType feature tag.
     pub tag: Tag,
     /// Value assigned to the feature, usually `0` to disable or `1` to enable it.
-    /// For OpenType layout, values above 255 disable the feature.
+    /// OpenType layout treats values above 255 as zero.
     pub value: u32,
     /// First cluster index to which the feature applies.
     pub start: u32,
