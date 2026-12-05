@@ -59438,6 +59438,18 @@ fn per_script_kern_fallback_012() {
 }
 
 #[test]
+fn per_script_kern_fallback_013() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b42e40c6bc3566a90edd9d05a9bf8ed2b23040fb.ttf",
+            "\u{002E}\u{002E}",
+            "--script=Latn",
+        ),
+        "[period=0+600|period=1+100]"
+    );
+}
+
+#[test]
 fn positioning_features_001() {
     assert_eq!(
         shape(

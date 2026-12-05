@@ -214,7 +214,11 @@ impl<'a> ShapePlanner<'a> {
 
         let has_gpos_kern = ot_map
             .get_feature_index(LayoutTableKind::Gpos, kern_tag)
-            .is_some();
+            .is_some()
+            || self
+                .ot_map
+                .required_feature(LayoutTableKind::Gpos)
+                .is_some_and(|(_, tag)| tag == kern_tag);
         let disable_gpos = self.shaper.gpos_tag.is_some()
             && self.shaper.gpos_tag != ot_map.chosen_script(LayoutTableKind::Gpos);
 
