@@ -291,9 +291,8 @@ fn setup_topographical_masks(plan: &ShapePlan, buffer: &mut Buffer) -> Option<()
     let mut masks = [0; 4];
     let mut all_masks = 0;
     for i in 0..4 {
-        masks[i] = plan.ot_map.get_1_mask(TOPOGRAPHICAL_FEATURES[i]);
-        if masks[i] == plan.ot_map.get_global_mask() {
-            masks[i] = 0;
+        if !plan.ot_map.is_global(TOPOGRAPHICAL_FEATURES[i]) {
+            masks[i] = plan.ot_map.get_1_mask(TOPOGRAPHICAL_FEATURES[i]);
         }
 
         all_masks |= masks[i];
