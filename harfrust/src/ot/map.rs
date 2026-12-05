@@ -6,10 +6,12 @@ use core::ops::Range;
 use super::buffer::{Buffer, GlyphFlags};
 use super::layout::LayoutTableKind;
 use super::{Language, Mask, Script, Tag};
+use crate::budget::Budget;
 use crate::plan::ShapePlan;
 use crate::tag::TagExt;
 use crate::{Direction, LayoutData, ShaperFont};
-use read_fonts::tables::layout::{store_deltas, LookupVariations};
+use read_fonts::tables::layout::LookupVariations;
+use read_fonts::tables::variations::DeltaSetIndex;
 use read_fonts::types::F2Dot14;
 
 // TODO: Remove once MSRV is 1.80+
@@ -346,6 +348,9 @@ const GLOBAL_BIT_MASK: Mask = 1 << GLOBAL_BIT_SHIFT;
 /// The most lookup indices the lookup variations of a feature may add:
 /// one for each value a lookup index can take.
 const MAX_LOOKUP_VARIATION_INDICES: usize = 1 << 16;
+/// Allowance for condition and index walks across all features of a plan.
+const MAX_LOOKUP_VARIATION_WORK: usize = 1 << 19;
+const MAX_LOOKUP_VARIATION_DELTA_OPS: i32 = 1 << 16;
 
 impl ResolvedLanguages {
     pub fn new(
@@ -696,6 +701,8 @@ impl<'a> OtMapBuilder<'a> {
     ) -> ([Vec<LookupMap>; 2], [Vec<StageMap>; 2]) {
         let mut map_lookups = [Vec::new(), Vec::new()];
         let mut map_stages = [Vec::new(), Vec::new()];
+        let variation_budget = Budget::new(MAX_LOOKUP_VARIATION_WORK, 0);
+        let mut delta_ops = MAX_LOOKUP_VARIATION_DELTA_OPS;
 
         for table_index in LayoutTableKind::iter() {
             // Collect lookup indices for features.
@@ -726,6 +733,8 @@ impl<'a> OtMapBuilder<'a> {
                             feature_index,
                             variation_index,
                             lookup_variations.as_ref(),
+                            &variation_budget,
+                            &mut delta_ops,
                             GLOBAL_BIT_MASK,
                             true,
                             true,
@@ -746,6 +755,8 @@ impl<'a> OtMapBuilder<'a> {
                                 feature_index,
                                 variation_index,
                                 lookup_variations.as_ref(),
+                                &variation_budget,
+                                &mut delta_ops,
                                 feature.mask,
                                 feature.auto_zwnj,
                                 feature.auto_zwj,
@@ -786,6 +797,8 @@ impl<'a> OtMapBuilder<'a> {
         feature_index: u16,
         variation_index: Option<u32>,
         lookup_variations: Option<&LookupVariations>,
+        variation_budget: &Budget,
+        delta_ops: &mut i32,
         mask: Mask,
         auto_zwnj: bool,
         auto_zwj: bool,
@@ -818,10 +831,16 @@ impl<'a> OtMapBuilder<'a> {
         // Condition records may name overlapping lookup index lists, so what
         // they add is not bounded by the table's size. Lookup variations that
         // could add more indices than there are lookup index values are
-        // ignored, as nothing a feature can use needs that many.
-        let Some(lookup_variations) = lookup_variations
-            .filter(|_| table.lookup_variation_len(feature_index) <= MAX_LOOKUP_VARIATION_INDICES)
-        else {
+        // ignored, as nothing a feature can use needs that many. So are
+        // those of the features a plan has left once the allowance for all
+        // of them is spent; what they would walk and add is charged first.
+        let Some(lookup_variations) = lookup_variations.filter(|_| {
+            table
+                .lookup_variation_len(feature_index, variation_budget)
+                .is_ok_and(|len| {
+                    len <= MAX_LOOKUP_VARIATION_INDICES && variation_budget.work(len).is_ok()
+                })
+        }) else {
             for index in indices {
                 add_lookup(index.get());
             }
@@ -834,7 +853,18 @@ impl<'a> OtMapBuilder<'a> {
         lookup_variations.apply(
             feature_index,
             ot.coords,
-            store_deltas(ot.var_store(), ot.coords),
+            |index: u32| {
+                // A delta over few regions is free to `compute_exact_delta`,
+                // so each one also costs an operation of its own.
+                *delta_ops = delta_ops.saturating_sub(1);
+                let index = DeltaSetIndex {
+                    outer: (index >> 16) as u16,
+                    inner: index as u16,
+                };
+                ot.compute_exact_delta(index, delta_ops)
+                    .map(|delta| delta.to_f64())
+                    .ok_or(())
+            },
             &mut resolved,
         );
         for index in resolved {
