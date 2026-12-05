@@ -52358,6 +52358,18 @@ fn feature_masks_002() {
 }
 
 #[test]
+fn feature_masks_003() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/0b6cf55cec832d21a1c1b32936132b64c76778be.ttf",
+            "\u{E000}\u{E001}\u{E002}\u{E003}",
+            "--features=f000=257,f001[1:2]=257,f002=256,f003=255",
+        ),
+        "[a0=0+500|a1=1+500|a2=2+500|b3=3+500]"
+    );
+}
+
+#[test]
 fn glyph_props_no_gdef_001() {
     assert_eq!(
         shape(
@@ -60445,6 +60457,18 @@ fn simple_025() {
             "--features=salt=2,salt[1:2]=257",
         ),
         "[a.two=0+500|a=1+500|a.two=2+500]"
+    );
+}
+
+#[test]
+fn simple_026() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf",
+            "\u{0061}\u{0061}\u{0061}",
+            "--features=salt[0:1]=1,salt=257,salt[2:3]=2",
+        ),
+        "[a=0+500|a=1+500|a.two=2+500]"
     );
 }
 

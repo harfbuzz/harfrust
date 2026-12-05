@@ -162,7 +162,8 @@ impl<'a> ShapePlanner<'a> {
 
         for feature in user_features {
             let flags = if feature.is_global() { F_GLOBAL } else { empty };
-            self.ot_map.add_feature(feature.tag, flags, feature.value);
+            self.ot_map
+                .add_feature(feature.tag, flags, feature.ot_value());
         }
 
         if let Some(func) = self.shaper.override_features {

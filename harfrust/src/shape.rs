@@ -448,7 +448,7 @@ impl OtShapeContext<'_, '_, '_> {
                     continue;
                 }
                 self.buffer.set_masks(
-                    feature.value << shift,
+                    feature.ot_value() << shift,
                     mask,
                     feature.start,
                     feature.end,
