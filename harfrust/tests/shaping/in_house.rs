@@ -59403,6 +59403,18 @@ fn rand_003() {
 }
 
 #[test]
+fn rand_004() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/5bb74492f5e0ffa1fbb72e4c881be035120b6513.ttf",
+            "\u{0054}\u{0055}\u{0056}",
+            "--no-glyph-names --features=rand=511",
+        ),
+        "[1=0+560|2=1+602|3=2+602]"
+    );
+}
+
+#[test]
 fn reverse_sub_001() {
     assert_eq!(
         shape(
@@ -60409,6 +60421,30 @@ fn simple_023() {
             "--features=salt[0:1]=1,salt=0,salt[2:3]=2",
         ),
         "[a=0+500|a=1+500|a.two=2+500]"
+    );
+}
+
+#[test]
+fn simple_024() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf",
+            "\u{0061}",
+            "--features=salt=257",
+        ),
+        "[a=0+500]"
+    );
+}
+
+#[test]
+fn simple_025() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf",
+            "\u{0061}\u{0061}\u{0061}",
+            "--features=salt=2,salt[1:2]=257",
+        ),
+        "[a.two=0+500|a=1+500|a.two=2+500]"
     );
 }
 
