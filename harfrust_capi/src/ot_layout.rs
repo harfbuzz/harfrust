@@ -2,7 +2,9 @@
 
 use core::cell::Cell;
 use core::ffi::c_uint;
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 use harfrust::Tag;
 use read_fonts::tables::base::{BaseAxis, BaseInstance};
@@ -329,15 +331,15 @@ impl SetTarget {
     }
 }
 
-/// The steps one glyph collection call may take on a table.
+/// The steps glyph collection may take on a table.
 ///
 /// Offsets may alias, so nested arrays of them can name far more data than the
 /// table holds, and a lookup list may name one such lookup many times.
 /// HarfBuzz's sanitizer bounds such aliasing once, when it loads the table,
 /// with a work allowance proportional to the table's size; HarfRust reads the
-/// table lazily, so every loop charges its steps here instead, and each call
-/// gets an allowance proportional to the table's size. Running out takes the
-/// every-glyph fallback.
+/// table lazily, so every loop charges its steps here instead, and the
+/// lookups of a table share an allowance proportional to its size (see
+/// [`CollectWork`]). Running out takes the every-glyph fallback.
 struct Budget<'a> {
     limit: usize,
     spent: &'a Cell<usize>,
@@ -363,6 +365,73 @@ impl<'a> Budget<'a> {
         }
         self.spent.set(spent + 1);
         Ok(())
+    }
+}
+
+/// The steps that collecting the lookups of one table of a face takes, as far
+/// as they have been counted.
+///
+/// A lookup list may name one costly lookup thousands of times, two bytes
+/// each, so an allowance for every call would let a caller that collects
+/// every lookup spend it once per entry. HarfBuzz's sanitizer charges all of
+/// a table's lookups to one allowance, in order, when it loads the table.
+/// Here a lookup is collected on what the lookups before it in the list leave
+/// of the table's allowance, whether or not they were asked for first, so the
+/// answer for a lookup depends on the font and not on the calls made before.
+#[derive(Default)]
+pub(crate) struct CollectWork {
+    /// For each lookup, the steps it and the lookups before it take together,
+    /// or `UNCOUNTED`. Every thread counts the same steps for a lookup, so
+    /// it does not matter which of them stores the count.
+    ends: OnceLock<Box<[AtomicUsize]>>,
+}
+
+impl CollectWork {
+    const UNCOUNTED: usize = usize::MAX;
+
+    /// Collects lookup `index` of the `lookups` of a table of `bytes` bytes
+    /// into `sets`. `collect` is given a lookup index, the sets to collect
+    /// into, which are none for a lookup that is only counted, and the budget
+    /// to charge.
+    fn collect_lookup(
+        &self,
+        bytes: usize,
+        lookups: usize,
+        index: usize,
+        sets: [SetTarget; 4],
+        collect: impl Fn(usize, [SetTarget; 4], &Budget) -> Result<bool, ReadError>,
+    ) -> Result<bool, ReadError> {
+        let ends = self.ends.get_or_init(|| {
+            (0..lookups)
+                .map(|_| AtomicUsize::new(Self::UNCOUNTED))
+                .collect()
+        });
+        // Find the lookups before this one that no call has reached yet, and
+        // the steps taken by those before them.
+        let mut uncounted = index;
+        let mut start = 0;
+        while uncounted > 0 {
+            let end = ends[uncounted - 1].load(Ordering::Relaxed);
+            if end != Self::UNCOUNTED {
+                start = end;
+                break;
+            }
+            uncounted -= 1;
+        }
+        let spent = Cell::new(start);
+        let budget = Budget::for_table(bytes, &spent);
+        for earlier in uncounted..index {
+            // Once the shared allowance is exhausted, remaining lookups can
+            // only fail immediately with the same spent count.
+            if spent.get() < budget.limit {
+                // Only its steps matter here, not whether it can be collected.
+                let _ = collect(earlier, [SetTarget::none(); 4], &budget);
+            }
+            ends[earlier].store(spent.get(), Ordering::Relaxed);
+        }
+        let complete = collect(index, sets, &budget);
+        ends[index].store(spent.get(), Ordering::Relaxed);
+        complete
     }
 }
 
@@ -991,40 +1060,53 @@ pub unsafe extern "C" fn hr_ot_layout_lookup_collect_glyphs(
             SetTarget::new(glyphs_output),
         )
     };
+    let sets = [before, input, after, output];
     let complete = match table_tag {
         GSUB_TAG => font.tables().gsub().ok().and_then(|table| {
             let list = table.lookup_list().ok()?;
-            let lookup = list.lookups().get(lookup_index as usize).ok()?;
-            let bytes = table.offset_data().len();
-            let spent = Cell::new(0);
-            let budget = Budget::for_table(bytes, &spent);
-            let complete = collect_substitution(
-                lookup,
-                &list,
-                before,
-                input,
-                after,
-                output,
-                &budget,
-                &mut HashSet::new(),
-                0,
+            let lookups = list.lookups();
+            lookups.get(lookup_index as usize).ok()?;
+            let complete = face.collect_work[0].collect_lookup(
+                table.offset_data().len(),
+                lookups.len(),
+                lookup_index as usize,
+                sets,
+                |index, [before, input, after, output], budget| {
+                    collect_substitution(
+                        lookups.get(index)?,
+                        &list,
+                        before,
+                        input,
+                        after,
+                        output,
+                        budget,
+                        &mut HashSet::new(),
+                        0,
+                    )
+                },
             );
             Some(complete)
         }),
         GPOS_TAG => font.tables().gpos().ok().and_then(|table| {
             let list = table.lookup_list().ok()?;
-            let lookup = list.lookups().get(lookup_index as usize).ok()?;
-            let bytes = table.offset_data().len();
-            let spent = Cell::new(0);
-            let budget = Budget::for_table(bytes, &spent);
-            let complete = collect_positioning(lookup, input, &budget);
+            let lookups = list.lookups();
+            lookups.get(lookup_index as usize).ok()?;
+            let complete = face.collect_work[1].collect_lookup(
+                table.offset_data().len(),
+                lookups.len(),
+                lookup_index as usize,
+                sets,
+                |index, [_, input, _, _], budget| {
+                    collect_positioning(lookups.get(index)?, input, budget)
+                },
+            );
             Some(complete)
         }),
         _ => None,
     };
     let Some(complete) = complete else { return };
     if !matches!(complete, Ok(true)) {
-        for set in [before, input, after, output] {
+        for set in sets {
             set.include_all_glyphs();
         }
     }
@@ -1677,5 +1759,44 @@ mod budget_tests {
                 assert_eq!(spent, limit);
             }
         }
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "only counts collection steps, slowly under Miri")]
+    fn collect_work_shares_allowance_deterministically_across_orders() {
+        // Each lookup charges 2_000_000 steps; for `bytes = 0` the table budget
+        // floor is 4_194_304 (4 << 20), so lookups 0 and 1 fit and lookup 2+
+        // exhaust the shared allowance regardless of query order.
+        let step_per_lookup = 2_000_000usize;
+        let run = |order: &[usize]| {
+            let work = CollectWork::default();
+            let calls = Cell::new(0usize);
+            let mut results = Vec::new();
+            for &idx in order {
+                let res =
+                    work.collect_lookup(0, 5, idx, [SetTarget::none(); 4], |_i, _, budget| {
+                        calls.set(calls.get() + 1);
+                        for _ in 0..step_per_lookup {
+                            if budget.work().is_err() {
+                                return Ok(false);
+                            }
+                        }
+                        Ok(true)
+                    });
+                results.push((idx, res.unwrap()));
+            }
+            results.sort_by_key(|(idx, _)| *idx);
+            (results, calls.get())
+        };
+
+        let (forward, forward_calls) = run(&[0, 1, 2, 3, 4]);
+        let (reverse, reverse_calls) = run(&[4, 3, 2, 1, 0]);
+        let expected = vec![(0, true), (1, true), (2, false), (3, false), (4, false)];
+        assert_eq!(forward, expected);
+        assert_eq!(reverse, expected);
+        // Forward counts each lookup once; reverse counts 0..=2 once during
+        // the lookup-4 call (short-circuiting lookup 3) plus each queried lookup.
+        assert_eq!(forward_calls, 5);
+        assert!(reverse_calls < 10);
     }
 }
