@@ -479,6 +479,9 @@ impl OtShapeContext<'_, '_, '_> {
             )
         };
 
+        // Two digit runs, the slash, and the concat boundary must fit in the
+        // buffer's 255-glyph flagging limit.
+        const MAX_FRACTION_DIGITS: usize = 126;
         let len = buffer.len;
         let mut i = 0;
         while i < len {
@@ -486,6 +489,7 @@ impl OtShapeContext<'_, '_, '_> {
             if buffer.info.get(i)?.glyph_id == 0x2044 {
                 let mut start = i;
                 while start > 0
+                    && i - start < MAX_FRACTION_DIGITS
                     && buffer.info.get(start - 1)?.general_category()
                         == GeneralCategory::DECIMAL_NUMBER
                 {
@@ -494,20 +498,19 @@ impl OtShapeContext<'_, '_, '_> {
 
                 let mut end = i + 1;
                 while end < len
+                    && end - (i + 1) < MAX_FRACTION_DIGITS
                     && buffer.info.get(end)?.general_category() == GeneralCategory::DECIMAL_NUMBER
                 {
                     end += 1;
                 }
 
+                // Include the boundary after the run in input order.
+                if buffer.direction == self.target_direction {
+                    buffer.unsafe_to_concat(Some(start), Some((end + 1).min(len)));
+                } else {
+                    buffer.unsafe_to_concat(Some(start.saturating_sub(1)), Some(end));
+                }
                 if start == i || end == i + 1 {
-                    if start == i {
-                        buffer.unsafe_to_concat(Some(start), Some(start + 1));
-                    }
-
-                    if end == i + 1 {
-                        buffer.unsafe_to_concat(Some(end - 1), Some(end));
-                    }
-
                     i += 1;
                     continue;
                 }
