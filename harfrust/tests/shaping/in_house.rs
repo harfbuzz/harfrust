@@ -52478,6 +52478,42 @@ fn feature_masks_003() {
 }
 
 #[test]
+fn feature_masks_004() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/714ae2126ce5c1fb5bf246cc3ada72e9683cba15.ttf",
+            "\u{0061}\u{0061}",
+            "--features=salt[0:1]=1,ss01[1:2]=1",
+        ),
+        "[a.one=0+500|a.one=1+500]"
+    );
+}
+
+#[test]
+fn feature_masks_005() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/714ae2126ce5c1fb5bf246cc3ada72e9683cba15.ttf",
+            "\u{0061}\u{0061}",
+            "--features=salt[0:1]=2,ss01[1:2]=2",
+        ),
+        "[a.two=0+500|a.two=1+500]"
+    );
+}
+
+#[test]
+fn feature_masks_006() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/714ae2126ce5c1fb5bf246cc3ada72e9683cba15.ttf",
+            "\u{0061}\u{0061}",
+            "--features=salt[0:2]=2,ss01[0:2]=1",
+        ),
+        "[a.two=0+500|a.two=1+500]"
+    );
+}
+
+#[test]
 fn glyph_props_no_gdef_001() {
     assert_eq!(
         shape(
@@ -59567,6 +59603,18 @@ fn rand_004() {
             "--no-glyph-names --features=rand=511",
         ),
         "[1=0+560|2=1+602|3=2+602]"
+    );
+}
+
+#[test]
+fn rand_005() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/0c75a1caeb1249121443209e93ead4e953aa0436.ttf",
+            "\u{0061}\u{0061}",
+            "--features=rand[0:1]=0,salt[0:1]=255",
+        ),
+        "[a=0+500|a.two=1+500]"
     );
 }
 

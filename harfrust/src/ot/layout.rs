@@ -168,6 +168,8 @@ pub fn apply_layout_table<T: LayoutTable>(
         font,
     );
 
+    ctx.feature_mask_starts = plan.ot_map.feature_mask_starts;
+
     for (stage_index, stage) in plan.ot_map.stages(T::KIND).iter().enumerate() {
         if let Some(table) = table {
             for lookup_map in plan.ot_map.stage_lookups(T::KIND, stage_index) {
@@ -194,7 +196,7 @@ pub fn apply_layout_table<T: LayoutTable>(
                     ctx.auto_zwj = lookup_map.auto_zwj;
                     ctx.auto_zwnj = lookup_map.auto_zwnj;
 
-                    ctx.random = lookup_map.random;
+                    ctx.random_shift = lookup_map.random_shift;
                     ctx.per_syllable = lookup_map.per_syllable;
 
                     apply_string::<T>(&mut ctx, lookup);
