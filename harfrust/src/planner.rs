@@ -177,10 +177,19 @@ impl<'a> ShapePlanner<'a> {
             self.aat_map.compile(self.layout.aat, &mut aat_map);
         }
 
+        // Automatic per-glyph masks must respect explicit global feature values.
+        let user_global_mask = features
+            .iter()
+            .filter(|f| f.is_global())
+            .fold(0, |mask, f| mask | ot_map.get_mask(f.tag).0);
         let frac_mask = ot_map.get_1_mask(Tag::new(b"frac"));
         let numr_mask = ot_map.get_1_mask(Tag::new(b"numr"));
         let dnom_mask = ot_map.get_1_mask(Tag::new(b"dnom"));
         let has_frac = frac_mask != 0 || (numr_mask != 0 && dnom_mask != 0);
+        let frac_mask = frac_mask & !user_global_mask;
+        let numr_mask = numr_mask & !user_global_mask;
+        let dnom_mask = dnom_mask & !user_global_mask;
+        let has_frac = has_frac && (frac_mask | numr_mask | dnom_mask) != 0;
 
         let rtlm_mask = ot_map.get_1_mask(Tag::new(b"rtlm"));
         // The Unicode vertical fallback depends on whether the font has 'vert'
@@ -272,6 +281,7 @@ impl<'a> ShapePlanner<'a> {
             ot_map,
             aat_map,
             data: None,
+            user_global_mask,
             frac_mask,
             numr_mask,
             dnom_mask,

@@ -220,8 +220,12 @@ fn collect_features(planner: &mut ShapePlanner) {
 
     planner.ot_map.add_gsub_pause(None);
 
+    let mut use_fallback = planner.script == Some(Script::ARABIC);
     for feature in ARABIC_FEATURES {
         let has_fallback = planner.script == Some(Script::ARABIC) && !feature_is_syriac(*feature);
+        if use_fallback && has_fallback && planner.ot_map.has_feature(*feature) {
+            use_fallback = false;
+        }
         let flags = if has_fallback { F_HAS_FALLBACK } else { F_NONE };
         planner
             .ot_map
@@ -239,7 +243,9 @@ fn collect_features(planner: &mut ShapePlanner) {
         .enable_feature(Tag::new(b"rlig"), F_MANUAL_ZWJ | F_HAS_FALLBACK, 1);
 
     if planner.script == Some(Script::ARABIC) {
-        planner.ot_map.add_gsub_pause(Some(arabic_fallback_shape));
+        planner
+            .ot_map
+            .add_gsub_pause(use_fallback.then_some(arabic_fallback_shape));
     }
 
     // No pause after rclt.
@@ -280,25 +286,20 @@ pub struct ArabicShapePlan {
     // having to do a "if (... < NONE) ..." and just rely on the fact that
     // mask_array[NONE] == 0.
     mask_array: [Mask; ARABIC_FEATURES.len() + 1],
-    do_fallback: bool,
     has_stch: bool,
     fallback_plan: Once<Option<arabic_fallback::FallbackPlan>>,
 }
 
 pub fn data_create_arabic(plan: &ShapePlan) -> ArabicShapePlan {
     let has_stch = plan.ot_map.get_1_mask(Tag::new(b"stch")) != 0;
-    let mut do_fallback = plan.script == Some(Script::ARABIC);
 
     let mut mask_array = [0; ARABIC_FEATURES.len() + 1];
     for i in 0..ARABIC_FEATURES.len() {
-        mask_array[i] = plan.ot_map.get_1_mask(ARABIC_FEATURES[i]);
-        do_fallback &=
-            feature_is_syriac(ARABIC_FEATURES[i]) || plan.ot_map.needs_fallback(ARABIC_FEATURES[i]);
+        mask_array[i] = plan.ot_map.get_1_mask(ARABIC_FEATURES[i]) & !plan.user_global_mask;
     }
 
     ArabicShapePlan {
         mask_array,
-        do_fallback,
         has_stch,
         fallback_plan: Once::new(),
     }
@@ -434,9 +435,6 @@ fn arabic_fallback_shape(
     buffer: &mut Buffer,
 ) -> Option<bool> {
     let arabic_plan = plan.data::<ArabicShapePlan>();
-    if !arabic_plan.do_fallback {
-        return Some(false);
-    }
 
     // Built outside the cell: building asks the font's callbacks for glyphs,
     // and application code must not run while the cell blocks other callers.
