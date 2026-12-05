@@ -531,6 +531,8 @@ fn collect_features(planner: &mut ShapePlanner) {
 }
 
 fn override_features(planner: &mut ShapePlanner) {
+    // ZWNJ must be able to clear half without clearing other features.
+    planner.ot_map.add_feature(Tag::new(b"half"), F_NONE, 0);
     planner.ot_map.disable_feature(Tag::new(b"liga"));
     planner.ot_map.add_gsub_pause(Some(syllabic_clear_var)); // Don't need syllables anymore.
 }

@@ -37,7 +37,6 @@ pub struct FeatureMap {
     mask: Mask,
     // mask for value=1, for quick access
     one_mask: Mask,
-    needs_fallback: bool,
     is_global: bool,
     auto_zwnj: bool,
     auto_zwj: bool,
@@ -142,13 +141,6 @@ impl OtMap {
         self.features
             .binary_search_by_key(&feature_tag, |f| f.tag)
             .is_ok_and(|idx| self.features[idx].is_global)
-    }
-
-    #[inline]
-    pub fn needs_fallback(&self, feature_tag: Tag) -> bool {
-        self.features
-            .binary_search_by_key(&feature_tag, |f| f.tag)
-            .is_ok_and(|idx| self.features[idx].needs_fallback)
     }
 
     #[inline]
@@ -484,6 +476,16 @@ impl<'a> OtMapBuilder<'a> {
         self.current_stage[table_index] += 1;
     }
 
+    pub fn required_feature(&self, table: LayoutTableKind) -> Option<(u16, Tag)> {
+        self.layout
+            .ot
+            .layout_table(table)?
+            .get_required_language_feature(
+                self.languages.script_index[table]?,
+                self.languages.lang_index[table],
+            )
+    }
+
     pub fn compile(&mut self) -> OtMap {
         // We default to applying required feature in stage 0.  If the required
         // feature has a tag that is known to the shaper, we apply required feature
@@ -491,13 +493,10 @@ impl<'a> OtMapBuilder<'a> {
         let mut required_index = [None; 2];
         let mut required_tag = [None; 2];
 
-        for (table_index, table) in self.layout.ot.layout_tables() {
-            if let Some(script) = self.languages.script_index[table_index] {
-                let lang = self.languages.lang_index[table_index];
-                if let Some((idx, tag)) = table.get_required_language_feature(script, lang) {
-                    required_index[table_index] = Some(idx);
-                    required_tag[table_index] = Some(tag);
-                }
+        for table_index in LayoutTableKind::iter() {
+            if let Some((idx, tag)) = self.required_feature(table_index) {
+                required_index[table_index] = Some(idx);
+                required_tag[table_index] = Some(tag);
             }
         }
 
@@ -544,6 +543,13 @@ impl<'a> OtMapBuilder<'a> {
         for (info, language_feature_index) in
             self.feature_infos.iter().zip(language_feature_indices)
         {
+            // Required lookups keep their stage even when the optional mask is disabled.
+            for table_index in LayoutTableKind::iter() {
+                if required_tag[table_index] == Some(info.tag) {
+                    required_stage[table_index] = info.stage[table_index];
+                }
+            }
+
             let bits_needed = if info.flags & F_GLOBAL != 0 && info.max_value == 1 {
                 // Uses the global bit.
                 0
@@ -563,10 +569,6 @@ impl<'a> OtMapBuilder<'a> {
             let mut feature_index = [None; 2];
 
             for (table_index, _) in self.layout.ot.layout_tables() {
-                if required_tag[table_index] == Some(info.tag) {
-                    required_stage[table_index] = info.stage[table_index];
-                }
-
                 if let Some(idx) = language_feature_index[table_index] {
                     feature_index[table_index] = Some(idx);
                     found = true;
@@ -605,7 +607,6 @@ impl<'a> OtMapBuilder<'a> {
                 shift,
                 mask,
                 one_mask: (1 << shift) & mask,
-                needs_fallback: !found,
                 is_global: info.flags & F_GLOBAL != 0,
                 auto_zwnj: info.flags & F_MANUAL_ZWNJ == 0,
                 auto_zwj: info.flags & F_MANUAL_ZWJ == 0,

@@ -3663,6 +3663,54 @@ fn arabic_fallback_shaping_018() {
 }
 
 #[test]
+fn arabic_fallback_shaping_019() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/TradArabicTest.ttf",
+            "\u{0628}\u{0628}\u{0628}",
+            "--features=init=0 --no-positions",
+        ),
+        "[fnbaa=2|midbaa=1|baa=0]"
+    );
+}
+
+#[test]
+fn arabic_fallback_shaping_020() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/TradArabicTest.ttf",
+            "\u{0628}\u{0628}\u{0628}",
+            "--features=init[0:3]=0 --no-positions",
+        ),
+        "[fnbaa=2|midbaa=1|baa=0]"
+    );
+}
+
+#[test]
+fn arabic_fallback_shaping_021() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/76d3843df21879389defb776d64c9397530d5f33.ttf",
+            "\u{0628}\u{0628}\u{0628}",
+            "--features=init=0 --no-positions",
+        ),
+        "[beh=2|beh=1|beh=0]"
+    );
+}
+
+#[test]
+fn arabic_fallback_shaping_022() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/TradArabicTest.ttf",
+            "\u{0628}\u{0628}\u{0628}",
+            "--features=init=0,init[2:3]=1 --no-positions",
+        ),
+        "[inbaa=2|midbaa=1|baa=0]"
+    );
+}
+
+#[test]
 fn arabic_feature_order_001() {
     assert_eq!(
         shape(
@@ -3707,6 +3755,18 @@ fn arabic_feature_order_004() {
             "",
         ),
         "[afii57414.zz04=4+1202|uni0670_uni0653=0@50,350+0|afii57454=0@550,1425+0|afii57444.calt=0+1065]"
+    );
+}
+
+#[test]
+fn arabic_feature_order_005() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/88f7fa4db173cb817a951efd3f9813d2dcf3e8dd.ttf",
+            "\u{0628}",
+            "--features=rlig=0",
+        ),
+        "[a.two=0+500]"
     );
 }
 
@@ -5367,6 +5427,54 @@ fn automatic_fractions_007() {
             "--direction=l",
         ),
         "[fraction=0+252|uni0664=1+1200|uni0665=2+1200|uni0666=3+1200]"
+    );
+}
+
+#[test]
+fn automatic_fractions_008() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/88f141f8370818ba43a9e724248f278667d76462.ttf",
+            "\u{0031}\u{2044}\u{0032}\u{0020}\u{0031}\u{2044}\u{0032}",
+            "--features=frac=0,frac[4:7]=1 --no-positions",
+        ),
+        "[one=0|fraction=1|two=2|space=3|one.frac=4|fraction=5|two.frac=6]"
+    );
+}
+
+#[test]
+fn automatic_fractions_009() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/88f141f8370818ba43a9e724248f278667d76462.ttf",
+            "\u{0031}\u{2044}\u{0032}",
+            "--features=frac=2 --no-positions",
+        ),
+        "[one.alt=0|fraction=1|two.alt=2]"
+    );
+}
+
+#[test]
+fn automatic_fractions_010() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
+            "\u{0031}\u{0031}\u{2044}\u{0032}",
+            "--features=numr=0,numr[1:2]=1 --no-positions",
+        ),
+        "[one=0|one.numr=1|fraction=2|two.small=3]"
+    );
+}
+
+#[test]
+fn automatic_fractions_011() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
+            "\u{0031}\u{2044}\u{0032}\u{0032}",
+            "--features=dnom=0,dnom[3:4]=1 --no-positions",
+        ),
+        "[one.numr=0|fraction=1|two=2|two.small=3]"
     );
 }
 
@@ -52361,6 +52469,18 @@ fn feature_masks_002() {
 fn feature_masks_003() {
     assert_eq!(
         shape(
+            "tests/fonts/in-house/0b6cf55cec832d21a1c1b32936132b64c76778be.ttf",
+            "\u{E000}\u{E001}\u{E002}\u{E003}",
+            "--features=f000=257,f001[1:2]=257,f002=256,f003=255",
+        ),
+        "[a0=0+500|a1=1+500|a2=2+500|b3=3+500]"
+    );
+}
+
+#[test]
+fn feature_masks_004() {
+    assert_eq!(
+        shape(
             "tests/fonts/in-house/714ae2126ce5c1fb5bf246cc3ada72e9683cba15.ttf",
             "\u{0061}\u{0061}",
             "--features=salt[0:1]=1,ss01[1:2]=1",
@@ -52370,7 +52490,7 @@ fn feature_masks_003() {
 }
 
 #[test]
-fn feature_masks_004() {
+fn feature_masks_005() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/714ae2126ce5c1fb5bf246cc3ada72e9683cba15.ttf",
@@ -52382,7 +52502,7 @@ fn feature_masks_004() {
 }
 
 #[test]
-fn feature_masks_005() {
+fn feature_masks_006() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/714ae2126ce5c1fb5bf246cc3ada72e9683cba15.ttf",
@@ -53871,6 +53991,30 @@ fn indic_joiners_008() {
             "--cluster-level=1",
         ),
         "[space=0+0|uni25CC=1+596|space=1+0|uni0ACD=2@-298,0+0]"
+    );
+}
+
+#[test]
+fn indic_joiners_009() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b5b3fc15f6af6caa5d1b460832583d24d55faff1.ttf",
+            "\u{0915}\u{094D}\u{200C}",
+            "--features=half=1",
+        ),
+        "[a.one=0+500|f=0+500|space=2+0]"
+    );
+}
+
+#[test]
+fn indic_joiners_010() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b5b3fc15f6af6caa5d1b460832583d24d55faff1.ttf",
+            "\u{0915}\u{094D}\u{200C}",
+            "--features=half=0",
+        ),
+        "[a.one=0+500|f=0+500|space=2+0]"
     );
 }
 
@@ -59366,6 +59510,18 @@ fn per_script_kern_fallback_012() {
 }
 
 #[test]
+fn per_script_kern_fallback_013() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b42e40c6bc3566a90edd9d05a9bf8ed2b23040fb.ttf",
+            "\u{002E}\u{002E}",
+            "--script=Latn",
+        ),
+        "[period=0+600|period=1+100]"
+    );
+}
+
+#[test]
 fn positioning_features_001() {
     assert_eq!(
         shape(
@@ -59440,6 +59596,18 @@ fn rand_003() {
 
 #[test]
 fn rand_004() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/5bb74492f5e0ffa1fbb72e4c881be035120b6513.ttf",
+            "\u{0054}\u{0055}\u{0056}",
+            "--no-glyph-names --features=rand=511",
+        ),
+        "[1=0+560|2=1+602|3=2+602]"
+    );
+}
+
+#[test]
+fn rand_005() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/0c75a1caeb1249121443209e93ead4e953aa0436.ttf",
@@ -60455,6 +60623,42 @@ fn simple_023() {
             "tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf",
             "\u{0061}\u{0061}\u{0061}",
             "--features=salt[0:1]=1,salt=0,salt[2:3]=2",
+        ),
+        "[a=0+500|a=1+500|a.two=2+500]"
+    );
+}
+
+#[test]
+fn simple_024() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf",
+            "\u{0061}",
+            "--features=salt=257",
+        ),
+        "[a=0+500]"
+    );
+}
+
+#[test]
+fn simple_025() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf",
+            "\u{0061}\u{0061}\u{0061}",
+            "--features=salt=2,salt[1:2]=257",
+        ),
+        "[a.two=0+500|a=1+500|a.two=2+500]"
+    );
+}
+
+#[test]
+fn simple_026() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf",
+            "\u{0061}\u{0061}\u{0061}",
+            "--features=salt[0:1]=1,salt=257,salt[2:3]=2",
         ),
         "[a=0+500|a=1+500|a.two=2+500]"
     );
@@ -62429,6 +62633,79 @@ fn unsafe_to_concat_004() {
 }
 
 #[test]
+fn unsafe_to_concat_005() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
+            "\u{0031}\u{2044}\u{0032}\u{0020}\u{0031}\u{2044}\u{0032}",
+            "--no-positions",
+        ),
+        "[one.numr=0|fraction=1|two.small=2|space=3|one.numr=4|fraction=5|two.small=6]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_006() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
+            "\u{0078}\u{0079}\u{0031}\u{2044}\u{0032}\u{007A}\u{0077}",
+            "--direction=ltr --script=latn --show-flags --unsafe-to-concat --no-positions",
+        ),
+        "[.notdef=0|.notdef=1|one.numr=2#2|fraction=3#3|two.small=4#3|.notdef=5#2|.notdef=6]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_007() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
+            "\u{0078}\u{0079}\u{0031}\u{2044}\u{0032}\u{007A}\u{0077}",
+            "--direction=rtl --script=latn --show-flags --unsafe-to-concat --no-positions",
+        ),
+        "[.notdef=6|.notdef=5#2|two.numr=4#3|fraction=3#3|one.small=2#2|.notdef=1|.notdef=0]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_008() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
+            "\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\
+             \u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{0031}\u{2044}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\
+             \u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}\u{0032}",
+            "--no-glyph-names --no-clusters --no-positions --unsafe-to-concat",
+        ),
+        "[2|2|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|14|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|3|3]"
+    );
+}
+
+#[test]
 fn use_generic_bases_001() {
     assert_eq!(
         shape(
@@ -62509,6 +62786,18 @@ fn use_generic_bases_007() {
             "--no-positions",
         ),
         "[uni25CC=0|MatraAaRepha.MGondi=0]"
+    );
+}
+
+#[test]
+fn use_generic_bases_008() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/cd6d3acbc05646cc3057170cc388df04c7567e05.ttf",
+            "\u{1B13}",
+            "--features=init=1,salt=2",
+        ),
+        "[a.one=0+500]"
     );
 }
 

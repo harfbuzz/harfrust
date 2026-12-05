@@ -1,4 +1,4 @@
-use crate::{text_parser::TextParser, Tag};
+use crate::{ot::map::OtMap, text_parser::TextParser, Tag};
 use core::{
     ops::{Bound, RangeBounds},
     str::FromStr,
@@ -11,6 +11,7 @@ pub struct Feature {
     /// OpenType feature tag.
     pub tag: Tag,
     /// Value assigned to the feature, usually `0` to disable or `1` to enable it.
+    /// OpenType layout treats values above 255 as zero.
     pub value: u32,
     /// First cluster index to which the feature applies.
     pub start: u32,
@@ -48,6 +49,14 @@ impl Feature {
 
     pub(crate) fn is_global(&self) -> bool {
         self.start == Self::GLOBAL_START && self.end == Self::GLOBAL_END
+    }
+
+    pub(crate) fn ot_value(&self) -> u32 {
+        if self.value <= OtMap::MAX_VALUE {
+            self.value
+        } else {
+            0
+        }
     }
 }
 
