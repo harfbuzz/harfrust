@@ -84,6 +84,11 @@ const MAX_OBJECTS: usize = 256;
 /// that grows with a size. See [`charge`].
 const CALL_COST: u64 = 64;
 
+/// What each feature a module passes to `shape_with` costs it in fuel: the
+/// host reads the record, and the plan it shapes with takes time by the
+/// feature.
+const FEATURE_COST: u64 = 256;
+
 /// A compiled module, or a marker saying the font's module cannot run.
 pub(crate) enum WasmModuleSlot {
     Compiled { engine: Engine, module: Module },
@@ -629,6 +634,12 @@ fn bytes_cost(bytes: u64) -> u64 {
     bytes / 8
 }
 
+/// What looking a table up costs, for each record in the face's table
+/// directory. [`with_face_ref`] reads every record to learn whether they are
+/// in order, and the lookup reads them again when they are not;
+/// `face_copy_table` does both twice.
+const TABLE_RECORD_COST: u64 = 8;
+
 fn bytes_for(count: u32, item_size: u32) -> Option<u32> {
     count.checked_mul(item_size)
 }
@@ -1122,14 +1133,23 @@ fn api_face_copy_table<'a, 'b, 'c>(
     // A table the face does not have is empty rather than missing, as
     // `hb_face_reference_table` gives it: zero bytes fit in any array, so a
     // module probing for an optional table sees a length of 0.
-    let table_len = with_face_ref(state, face_token as u32, |font_ref| {
-        font_ref.table_data(tag).map_or(0, |data| data.len())
+    let found = with_face_ref(state, face_token as u32, |font_ref| {
+        (
+            font_ref.table_data(tag).map_or(0, |data| data.len()),
+            font_ref.table_directory().num_tables(),
+        )
     });
-    let Some(table_len) = table_len else {
+    let Some((table_len, num_tables)) = found else {
         return 0;
     };
-    if !charge(&mut caller, bytes_cost(table_len as u64)) {
+    // A table that is absent or empty still has to be looked for.
+    let cost = bytes_cost(table_len as u64) + TABLE_RECORD_COST * u64::from(num_tables);
+    if !charge(&mut caller, cost) {
         return 0;
+    }
+    if table_len == 0 {
+        let _ = write_u32(&mut caller, memory, blob_ptr, 0);
+        return 1;
     }
     let state = caller.data();
     let table = with_face_ref(state, face_token as u32, |font_ref| {
@@ -1842,6 +1862,16 @@ fn api_shape_with<'a, 'b, 'c>(
     if buffer_token as u32 != BUFFER_TOKEN {
         return 0;
     }
+    // Shaping takes time by the item and by the feature. The module chooses
+    // how many features there are, so it pays before any of them is read.
+    let items = caller.data().buffer.len as u64;
+    let features_cost = u64::from(feature_count as u32).saturating_mul(FEATURE_COST);
+    let cost = 4096u64
+        .saturating_add(items.saturating_mul(4096))
+        .saturating_add(features_cost);
+    if !charge(&mut caller, cost) {
+        return 0;
+    }
     let Some(shaper) = read_cstr(&caller, memory, shaper_ptr as u32) else {
         return 0;
     };
@@ -1856,11 +1886,6 @@ fn api_shape_with<'a, 'b, 'c>(
     else {
         return 0;
     };
-    // Shaping takes time by the item.
-    let items = caller.data().buffer.len as u64;
-    if !charge(&mut caller, 4096 + items.saturating_mul(4096)) {
-        return 0;
-    }
 
     let state = caller.data_mut();
     let root = state.font;

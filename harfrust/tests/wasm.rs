@@ -514,6 +514,37 @@ fn wasm_shaper_charges_for_host_work() {
     ));
 }
 
+/// Requests `shape_with` with an excessive feature count, which must exhaust
+/// fuel before reading the feature array from guest memory.
+const SHAPE_WITH_FEATURES_FUEL_GUEST: &str = r#"
+(module
+  (import "env" "shape_with" (func $shape_with (param i32 i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0) "ot\00")
+  (func (export "shape") (param $plan i32) (param $font i32) (param $buf i32)
+                              (param $f i32) (param $n i32) (result i32)
+    (local $i i32)
+    (drop (call $shape_with (local.get $font) (local.get $buf)
+                            (i32.const 16) (i32.const 100000000) (i32.const 0)))
+    ;; A following loop checks remaining fuel; if `shape_with` did not exhaust
+    ;; fuel before validating the feature pointer, the guest returns success.
+    (local.set $i (i32.const 1))
+    (loop $check
+      (local.set $i (i32.sub (local.get $i) (i32.const 1)))
+      (br_if $check (local.get $i)))
+    (i32.const 1)))
+"#;
+
+#[test]
+fn wasm_shaper_charges_for_shape_with_feature_count() {
+    let wasm = wat::parse_str(SHAPE_WITH_FEATURES_FUEL_GUEST).unwrap();
+    let data = add_table(ROBOTO, *b"Wasm", &wasm);
+    assert!(matches!(
+        try_shape_text(data, "abc"),
+        Err(ShapeError::WasmShapingFailed)
+    ));
+}
+
 /// Creates fonts until it is refused, and reports success if that happened
 /// within the first 300.
 const CREATE_GUEST: &str = r#"
