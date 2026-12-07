@@ -1222,6 +1222,7 @@ fn api_font_get_face<'a, 'b, 'c>(mut caller: Caller<'_, Host<'a, 'b, 'c>>, font_
         return ROOT_FACE_TOKEN as i32;
     }
     let state = caller.data_mut();
+    let can_create_object = state.can_create_object();
     let Some(entry) = guest_slot(font_token as u32)
         .and_then(|slot| state.fonts.get_mut(slot))
         .and_then(Option::as_mut)
@@ -1233,15 +1234,17 @@ fn api_font_get_face<'a, 'b, 'c>(mut caller: Caller<'_, Host<'a, 'b, 'c>>, font_
             .and_then(|slot| state.faces.get(slot))
             .is_some_and(Option::is_some);
     if !face_is_live {
+        if !can_create_object {
+            return 0;
+        }
         // The guest destroyed the face and kept the font. The font holds the
         // data, so give the face a new token for it, as HarfBuzz does.
-        let (Source::Blob(_), Kind::Sfnt(_, index)) = (entry.font.source(), entry.font.kind())
-        else {
+        let (Source::Blob(_), Kind::Sfnt(..)) = (entry.font.source(), entry.font.kind()) else {
             return 0;
         };
-        let Some(font) = ModelFont::new(entry.font.source().clone(), index) else {
-            return 0;
-        };
+        // The font at its default location is its face. Reading the data
+        // again would make one that has every cache to fill anew.
+        let font = entry.font.default_instance();
         state.faces.push(Some(WasmFace { font }));
         entry.face = u32::try_from(state.faces.len() + 1).unwrap_or(0);
     }

@@ -539,6 +539,56 @@ fn wasm_shaper_limits_created_objects() {
     assert!(try_shape_text(data, "abc").is_ok());
 }
 
+/// Repeatedly destroys a guest face and recovers it via `font_get_face`,
+/// checking that replacement handles are also capped by `MAX_OBJECTS`.
+fn replacement_face_limit_guest() -> String {
+    let data = SMALL_FONT.iter().fold(String::new(), |mut data, byte| {
+        let _ = write!(data, "\\{byte:02x}");
+        data
+    });
+    let length = SMALL_FONT.len();
+    format!(
+        r#"
+(module
+  (import "env" "face_create" (func $face_create (param i32 i32) (result i32)))
+  (import "env" "face_destroy" (func $face_destroy (param i32)))
+  (import "env" "font_create" (func $font_create (param i32) (result i32)))
+  (import "env" "font_get_face" (func $font_get_face (param i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 4096) "{data}")
+  (func (export "shape") (param i32 i32 i32 i32 i32) (result i32)
+    (local $face i32)
+    (local $font i32)
+    (local $i i32)
+    (local $count i32)
+    (i32.store (i32.const 3000) (i32.const {length}))
+    (i32.store (i32.const 3004) (i32.const 4096))
+    (local.set $face (call $face_create (i32.const 3000) (i32.const 0)))
+    (if (i32.eqz (local.get $face)) (then (return (i32.const 0))))
+    (local.set $font (call $font_create (local.get $face)))
+    (if (i32.eqz (local.get $font)) (then (return (i32.const 0))))
+    (loop $loop
+      (call $face_destroy (local.get $face))
+      (local.set $face (call $font_get_face (local.get $font)))
+      (if (local.get $face)
+        (then (local.set $count (i32.add (local.get $count) (i32.const 1)))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br_if $loop (i32.and (i32.ne (local.get $face) (i32.const 0))
+                            (i32.lt_u (local.get $i) (i32.const 400)))))
+    (i32.and (i32.eqz (local.get $face))
+             (i32.and (i32.gt_u (local.get $count) (i32.const 0))
+                      (i32.lt_u (local.get $count) (i32.const 300))))))
+"#
+    )
+}
+
+#[test]
+fn wasm_shaper_limits_replacement_face_handles() {
+    let wasm = wat::parse_str(replacement_face_limit_guest()).unwrap();
+    let data = add_table(ROBOTO, *b"Wasm", &wasm);
+    assert!(try_shape_text(data, "abc").is_ok());
+}
+
 fn glyph_ids(buffer: &Buffer) -> Vec<u32> {
     buffer
         .glyph_infos()
