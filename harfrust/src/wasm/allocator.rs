@@ -135,8 +135,8 @@ impl Heap {
 /// The host takes pages at the end of the memory for its own use, so what it
 /// hands out cannot collide with the guest's own heap. A block the guest has
 /// returned is handed out again before any more pages are taken.
-fn alloc_in<'a, 'b: 'a, 'c: 'a>(
-    mut ctx: impl wasmi::AsContextMut<Data = Host<'a, 'b, 'c>>,
+fn alloc_in(
+    mut ctx: impl wasmi::AsContextMut<Data = Host>,
     memory: Memory,
     size: u32,
     align: u32,
@@ -172,12 +172,7 @@ fn alloc_in<'a, 'b: 'a, 'c: 'a>(
 ///
 /// Only a pointer the host handed out is in the heap; one the guest put there
 /// itself is left alone.
-pub(super) fn free_field(
-    caller: &mut Caller<'_, Host<'_, '_, '_>>,
-    memory: Memory,
-    base: u32,
-    offset: u32,
-) {
+pub(super) fn free_field(caller: &mut Caller<'_, Host>, memory: Memory, base: u32, offset: u32) {
     let Some(addr) = ptr_add(base, offset) else {
         return;
     };
@@ -188,18 +183,14 @@ pub(super) fn free_field(
 }
 
 /// Allocates from the guest memory used by a host function.
-pub(super) fn host_alloc(
-    caller: &mut Caller<'_, Host<'_, '_, '_>>,
-    size: u32,
-    align: u32,
-) -> Option<u32> {
+pub(super) fn host_alloc(caller: &mut Caller<'_, Host>, size: u32, align: u32) -> Option<u32> {
     let memory = caller.data().memory?;
     alloc_in(caller, memory, size, align)
 }
 
 /// Allocates from the guest memory outside a host function.
 pub(super) fn store_alloc(
-    store: &mut Store<Host<'_, '_, '_>>,
+    store: &mut Store<Host>,
     memory: Memory,
     size: u32,
     align: u32,
