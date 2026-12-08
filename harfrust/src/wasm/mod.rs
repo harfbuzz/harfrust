@@ -27,7 +27,9 @@ use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
 use read_fonts::model::{Font as ModelFont, Kind, Source};
 use read_fonts::types::{F2Dot14, GlyphId, Tag as RawTag};
 use read_fonts::{FontRef, TableProvider};
-use wasmi::{core::ValType, Caller, Engine, Extern, ExternType, Linker, Memory, Module, Store};
+use wasmi::{
+    Caller, Engine, Extern, ExternType, Linker, Memory, Module, Store, TypedFunc, ValType,
+};
 
 use crate::wasm::allocator::{free_field, host_alloc, store_alloc, Heap};
 use crate::{
@@ -274,16 +276,10 @@ fn run<'a, 'b, 'c>(
     if define_links(&mut linker, module).is_err() {
         return Ok(None);
     }
-    // Everything from here to `start` is the module being made, not run: a
-    // failure leaves the font to the OpenType shaper, as a module without a
-    // `shape` export or an exported memory does.
-    let Ok(instance_pre) = linker.instantiate(&mut store, module) else {
-        return Ok(None);
-    };
-    // `start` runs the module's start function, so guest code has begun.
-    // Whatever it does, and whatever the guest does afterwards, fails the
-    // shaping rather than falling back: the buffer may already have changed.
-    let Ok(instance) = instance_pre.start(&mut store) else {
+    // `instantiate_and_start` also runs the module's start function, so a
+    // failure here has run guest code, and fails the shaping rather than
+    // leaving the buffer to OpenType.
+    let Ok(instance) = linker.instantiate_and_start(&mut store, module) else {
         return Err(ShapeError::WasmShapingFailed);
     };
 
