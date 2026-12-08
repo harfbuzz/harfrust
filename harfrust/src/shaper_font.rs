@@ -136,6 +136,7 @@ impl<'a, 'f> ShaperFont<'a, 'f> {
         self
     }
 
+    #[cfg(feature = "wasm")]
     /// Sets the conversion from font units to the configured scale, as another
     /// shaping font of the same font has it.
     pub(crate) fn set_scale_value(&mut self, scale: Scale) {
