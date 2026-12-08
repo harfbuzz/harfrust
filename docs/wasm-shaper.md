@@ -43,7 +43,15 @@ feature enabled must itself compile to `wasm32-unknown-unknown`.
 Harfbuzz's protocol passes only `i32` tokens and pointers, so reference types
 are not needed. `wasmi` is used with `default-features = false` and
 `prefer-btree-collections`, which avoids a random source requirement and keeps
-the build `no_std`-friendly.
+the build `no_std`-friendly, plus `auto-dispatch`, which decides how the
+interpreter moves from one instruction to the next. Its usual dispatch calls
+the handler of the next instruction and returns its result, which costs a
+native stack frame for every guest instruction unless the compiler makes it a
+sibling call. `auto-dispatch` lets wasmi fall back to its loop dispatch when
+that cannot be relied on — an unoptimized build, a target without verified
+tail calls (including `wasm32` without the `tail-call` proposal) — instead of
+overflowing the stack on a module of any length. Only an optimized build of a
+target that can tail-call gets the faster dispatch.
 
 The module is compiled once per font and cached in the shared shaping cache
 (`LayoutCache`). The instance it is instantiated into is kept there too: a
