@@ -43,12 +43,27 @@ feature enabled must itself compile to `wasm32-unknown-unknown`.
 Harfbuzz's protocol passes only `i32` tokens and pointers, so reference types
 are not needed. `wasmi` is used with `default-features = false` and
 `prefer-btree-collections`, which avoids a random source requirement and keeps
-the build `no_std`-friendly.
+the build `no_std`-friendly, plus `auto-dispatch`, which decides how the
+interpreter moves from one instruction to the next. Its usual dispatch calls
+the handler of the next instruction and returns its result, which costs a
+native stack frame for every guest instruction unless the compiler makes it a
+sibling call. `auto-dispatch` lets wasmi fall back to its loop dispatch when
+that cannot be relied on — an unoptimized build, a target without verified
+tail calls (including `wasm32` without the `tail-call` proposal) — instead of
+overflowing the stack on a module of any length. Only an optimized build of a
+target that can tail-call gets the faster dispatch.
 
 The module is compiled once per font and cached in the shared shaping cache
-(`LayoutCache`). A fresh `Store`, linker and module instance are built for
-every shaping call, so guest state cannot leak between runs. Guest linear
-memory is accessed through `Memory::read`/`write`. The host allocates the
+(`LayoutCache`). The instance it is instantiated into is kept there too: a
+call takes it, shapes the buffer and leaves it for the next call, as HarfBuzz
+keeps an instance on the face. The guest's linear memory, the pages the host
+took from it, its globals and what `shape_plan_create` returned therefore
+survive between calls, and the module starts up once rather than once per
+buffer. A call that fails drops the instance instead of keeping it, since
+what a guest leaves after a trap is not known to be sound, and a second call
+running at the same time on the same font gets an instance of its own.
+
+Guest linear memory is accessed through `Memory::read`/`write`. The host allocates the
 blocks it hands the module — the arrays a copy function fills in, and the
 features passed to `shape` — from pages it adds above the memory the guest has
 already grown. The host tracks blocks by offset and free blocks by size. It
@@ -57,18 +72,21 @@ A block the module returns
 with `blob_free`, `coords_free`, `glyph_outline_free`, `features_free` or
 `buffer_contents_free` is handed out again before more pages are taken. Pages
 are taken four at a time, or as many as a larger block needs, and a module with
-little room left gets only the pages it asks for.
+little room left gets only the pages it asks for. Reuse counts here: the
+blocks a call frees are the ones the next call takes.
 
-That arrangement is a first step, not the one HarfBuzz uses, and it costs what
-it reads. A module that only calls `shape_with("ot")` takes about 7 µs for a
-single character in a release build, against 2 µs for the same font shaped by
-OpenType alone, and about 19 µs if its initial memory is the 17 pages a Rust
-guest's default 1 MiB stack brings: the instance's memory is allocated, zeroed
-and filled from the module's data segments on every call, and the linker and
-its entries are built again each time. HarfBuzz keeps an instance on the face
-and reuses it, so `shape_plan_create` runs once per face and the module keeps
-its setup in what that returns. Here it runs before every `shape`, and the
-token it returns serves that call and is then dropped.
+The buffer travels as the guest's arrays hold it: one write for the infos and
+one for the positions, and one read for each on the way back, where HarfBuzz
+copies the buffer's own arrays with `hb_memcpy`.
+
+Keeping the instance is what brings the host within reach of HarfBuzz's
+numbers. A module that only delegates to `shape_with("ot")` took about 43 µs
+per call with an instance made for each one, against 6.5 µs for the same font
+shaped by OpenType alone; keeping the instance brings that to about 9.5 µs
+against 6.3 µs, a ratio of 1.5 where it was 6.7. What remains is the guest's
+interpretation, not setup: the instance's memory is allocated, zeroed and
+filled from the module's data segments once per font, the linker is built
+once, and `shape_plan_create` runs once.
 
 Verify self-hosting with:
 
@@ -112,8 +130,8 @@ Fonts the module creates share their face's data and parsed tables, so
 
 ## Limits
 
-A font's module is not trusted. Each `shape` call makes a new instance of it,
-and that instance gets:
+A font's module is not trusted. Its instance is made once, and every `shape`
+call is given:
 
 - **Fuel.** 2^27, plus 3 × 2^21 for each item in the buffer. wasmi takes one
   unit for each of its instructions, and one for every 64 bytes that growing
@@ -121,11 +139,16 @@ and that instance gets:
   work they do for the module: 64 for the call, and more where the work grows
   with a size, such as one for every eight bytes copied, 4096 for a glyph
   drawn plus 64 for each of its points, and 4096 for each item `shape_with`
-  shapes.
+  shapes. The account is refilled for each call, so the start function and
+  `shape_plan_create` spend the first call's fuel.
 - **Memory.** 32 MiB, plus twice the size of the font, plus 128 times the
   size of the buffer's contents. The data of the faces that the module
   creates, which the host holds, counts against the same allowance, and a
-  module can create 256 faces and fonts.
+  module may hold 256 faces and fonts at once. What a destroyed face held goes
+  back to the allowance, and its token is not handed out again. An instance keeps the memory earlier
+  calls grew, so its allowance is the largest one any of its calls asked for:
+  the call that follows a large buffer is not denied room the memory already
+  has.
 - **Buffer length.** The per-text limits that HarfBuzz installs around every
   shaper: 512 items for each item the module was given, and never fewer than
   65536. `buffer_set_contents` refuses a longer buffer. `shape_with` puts the
@@ -163,13 +186,19 @@ much fuel as wasm-micro-runtime counts instructions for the same module.
   `ShapeError::WasmShapingFailed`. HarfBuzz retries once before giving up.
 - A `shape_plan_create` export that traps, or whose result cannot be called,
   fails the shaping, as it does in HarfBuzz. A module without the export is
-  called with plan token 0. The token is good for one call: HarfBuzz makes the
-  plan once per face and keeps the instance, while every call here makes a new
-  instance and with it a new plan.
+  called with plan token 0. The plan is made once per font, as HarfBuzz makes
+  it once per face, and every call into the module is given it.
 - `face_destroy` and `font_destroy` free a face or font the guest created,
-  and its token names nothing afterwards. In HarfBuzz they also let the
-  module instance be kept for the next call; HarfRust creates an instance per
-  call either way, so a module cannot carry state from one call to the next.
+  and its token names nothing afterwards. The instance is kept either way, so
+  a module that holds a token in a global or its plan still has what it names
+  until it frees it.
+- Callbacks set on the shaping font with `ShaperFont::set_font_funcs` are not
+  visible to the module: its questions about the root font are answered from
+  the font's own tables. The host functions a store is given have to be
+  `'static`, so an instance kept in the font's cache cannot hold a reference
+  the caller lends it; HarfBuzz passes the `hb_font_t` itself, callbacks
+  included. Shaping the same text with OpenType honours them, and with a
+  module does not.
 - `font_copy_glyph_outline` draws through read-fonts' outline support and
   ignores custom `FontFuncs` draw callbacks, which HarfRust does not have.
 - HarfBuzz gives host work an allowance of its own, the size of its
@@ -200,6 +229,9 @@ font and checks:
 - the failure paths: a start function that traps, a `shape_plan_create` that
   traps, and a start function that changes the buffer only being run when the
   module is one that can run at all,
+- what the instance carries between calls: a module that counts its `shape`
+  calls shows the second call the first one's count, and the instance a failed
+  call leaves is not the one the next call gets,
 - the host API's smaller promises: a missing table copied as an empty blob, a
   glyph with no name written as `gidN`, a font made from the root face, and a
   thousand outline copies and frees leaving the module's memory where it

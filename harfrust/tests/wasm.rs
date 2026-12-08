@@ -1181,3 +1181,121 @@ fn wasm_shaper_reuses_freed_blocks() {
     assert!(pages > 1, "the host did not allocate");
     assert!(pages <= 8, "the host took {pages} pages for one outline");
 }
+
+/// Counts the `shape` calls it has answered in a global, and puts the count
+/// in the first glyph's id.
+const COUNTER_GUEST: &str = r#"
+(module
+  (import "env" "buffer_copy_contents" (func $copy (param i32 i32) (result i32)))
+  (import "env" "buffer_set_contents" (func $set (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (global $calls (mut i32) (i32.const 0))
+  (func (export "shape") (param $plan i32) (param $font i32) (param $buf i32)
+                              (param $features i32) (param $count i32) (result i32)
+    (global.set $calls (i32.add (global.get $calls) (i32.const 1)))
+    (i32.store (i32.const 0) (i32.const 0))
+    (i32.store (i32.const 4) (i32.const 0))
+    (i32.store (i32.const 8) (i32.const 0))
+    (if (i32.eqz (call $copy (local.get $buf) (i32.const 0)))
+      (then (return (i32.const 0))))
+    (if (i32.eqz (i32.load (i32.const 0)))
+      (then (return (i32.const 0))))
+    (i32.store (i32.load (i32.const 4)) (global.get $calls))
+    (call $set (local.get $buf) (i32.const 0))))
+"#;
+
+/// Shapes `text` with a font the caller made, so that a second call finds the
+/// instance the first one left.
+fn shape_again(shaper: &ShaperFont<'_, '_>, text: &str) -> Result<Buffer, ShapeError> {
+    let mut buffer = Buffer::new();
+    buffer.push_str(text);
+    buffer.set_direction(Direction::LeftToRight);
+    buffer.guess_segment_properties();
+    shape(
+        shaper,
+        &mut buffer,
+        ShapeOptions::new().shapers(&[Shaper::Wasm]),
+    )?;
+    Ok(buffer)
+}
+
+#[test]
+fn wasm_shaper_keeps_the_module_between_calls() {
+    // The instance a call makes is the one the next call is given, so what
+    // the module left in its globals is still there. A module that started
+    // again for each call would answer 1 both times.
+    let wasm = wat::parse_str(COUNTER_GUEST).unwrap();
+    let data = add_table(ROBOTO, *b"Wasm", &wasm);
+    let font = Font::new(data, 0).unwrap();
+    let shaper = ShaperFont::new(&font);
+    let first = shape_again(&shaper, "abc").unwrap();
+    let second = shape_again(&shaper, "abc").unwrap();
+    assert_eq!(glyph_ids(&first)[0], 1);
+    assert_eq!(glyph_ids(&second)[0], 2);
+}
+
+/// Succeeds on the first call it answers, and fails on the second.
+const FAIL_SECOND_GUEST: &str = r#"
+(module
+  (memory (export "memory") 1)
+  (global $calls (mut i32) (i32.const 0))
+  (func (export "shape") (param i32 i32 i32 i32 i32) (result i32)
+    (global.set $calls (i32.add (global.get $calls) (i32.const 1)))
+    (i32.eq (global.get $calls) (i32.const 1))))
+"#;
+
+#[test]
+fn wasm_shaper_drops_the_instance_a_failed_call_leaves() {
+    // What a guest leaves after a failure is not known to be sound, so the
+    // next call is given a new instance: its counter starts again, where an
+    // instance kept from the failed call would fail a second time.
+    let wasm = wat::parse_str(FAIL_SECOND_GUEST).unwrap();
+    let data = add_table(ROBOTO, *b"Wasm", &wasm);
+    let font = Font::new(data, 0).unwrap();
+    let shaper = ShaperFont::new(&font);
+    assert!(shape_again(&shaper, "abc").is_ok());
+    assert!(matches!(
+        shape_again(&shaper, "abc"),
+        Err(ShapeError::WasmShapingFailed)
+    ));
+    assert!(shape_again(&shaper, "abc").is_ok());
+}
+
+/// Makes a font from the root face in its first call, keeps the token in a
+/// global, and puts that font's advance for one glyph in the first item's id.
+const ROOT_FONT_GUEST: &str = r#"
+(module
+  (import "env" "font_create" (func $font_create (param i32) (result i32)))
+  (import "env" "font_get_glyph_h_advance" (func $advance (param i32 i32) (result i32)))
+  (import "env" "buffer_copy_contents" (func $copy (param i32 i32) (result i32)))
+  (import "env" "buffer_set_contents" (func $set (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (global $font (mut i32) (i32.const 0))
+  (func (export "shape") (param $plan i32) (param $root i32) (param $buf i32)
+                              (param $features i32) (param $count i32) (result i32)
+    (if (i32.eqz (global.get $font))
+      (then (global.set $font (call $font_create (i32.const 1)))))
+    (if (i32.eqz (global.get $font)) (then (return (i32.const 0))))
+    (i32.store (i32.const 0) (i32.const 0))
+    (i32.store (i32.const 4) (i32.const 0))
+    (i32.store (i32.const 8) (i32.const 0))
+    (if (i32.eqz (call $copy (local.get $buf) (i32.const 0)))
+      (then (return (i32.const 0))))
+    (if (i32.eqz (i32.load (i32.const 0))) (then (return (i32.const 0))))
+    (i32.store (i32.load (i32.const 4)) (call $advance (global.get $font) (i32.const 43)))
+    (call $set (local.get $buf) (i32.const 0))))
+"#;
+
+#[test]
+fn wasm_shaper_keeps_a_font_it_made_from_the_root_face() {
+    // The token the module keeps in a global still names its font in the next
+    // call, and that font still answers for the root face's glyphs.
+    let wasm = wat::parse_str(ROOT_FONT_GUEST).unwrap();
+    let data = add_table(ROBOTO, *b"Wasm", &wasm);
+    let font = Font::new(data, 0).unwrap();
+    let shaper = ShaperFont::new(&font);
+    let first = glyph_ids(&shape_again(&shaper, "abc").unwrap())[0];
+    let second = glyph_ids(&shape_again(&shaper, "abc").unwrap())[0];
+    assert!(first > 0, "the module had no font to ask");
+    assert_eq!(first, second);
+}

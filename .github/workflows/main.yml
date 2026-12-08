@@ -29,8 +29,8 @@ jobs:
     - name: Build library without tracing
       run: cargo build -p harfrust
 
-    - name: MSRV Build (Rust 1.85)
-      run: cargo +1.85 build
+    - name: MSRV Build (Rust 1.86)
+      run: cargo +1.86 build
 
     - name: Run tests
       run: cargo test --verbose
@@ -89,7 +89,7 @@ jobs:
       run: |
         cargo build -p harfrust_capi --features draw --target-dir target/capi-draw
         cargo test -p harfrust_capi --features draw
-        cargo +1.85 check -p harfrust_capi --features draw,paint
+        cargo +1.86 check -p harfrust_capi --features draw,paint
         cargo build -p harfrust_capi --features subset,paint
         cargo test -p harfrust_capi --features subset,paint
         python3 - <<'PY'
@@ -149,7 +149,7 @@ jobs:
       - name: install stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: 1.85
+          toolchain: 1.86
           # Use a target without `std` to make sure we don't link to `std`
           target: thumbv7em-none-eabihf
 
