@@ -1086,12 +1086,15 @@ fn apply_chain_rules<const W: usize>(
         Prematch::Glyphs(lookahead) => lookahead,
         Prematch::Rejected => return None,
         Prematch::TryAll => {
+            // The walk repeats at every glyph, and rule offsets may alias.
+            ctx.buffer.spend_steps(rules.len());
             return (0..rules.len())
                 .filter_map(|index| rules.rule(index))
                 .find_map(|data| ParsedRule::<W>::parse(data, rules.layout).apply(ctx, matchers));
         }
         Prematch::End { unsafe_to } => {
             // Only rules without further input or lookahead can match.
+            ctx.buffer.spend_steps(rules.len());
             let mut unsafe_to_concat = false;
             for data in (0..rules.len()).filter_map(|index| rules.rule(index)) {
                 let rule = ParsedRule::<W>::parse(data, rules.layout);
@@ -1104,6 +1107,7 @@ fn apply_chain_rules<const W: usize>(
             return finish_rules(ctx, unsafe_to_concat.then_some(unsafe_to), None);
         }
     };
+    ctx.buffer.spend_steps(rules.len());
     let mut unsafe_to = None;
     let mut index = 0;
     while index < rules.len() {
