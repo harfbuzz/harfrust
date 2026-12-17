@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 
-use harfrust::{font::Font, shape, Buffer, ShapeOptions, ShaperFont};
+use harfrust::{font::Font, shape, Buffer, Direction, ShapeOptions, ShaperFont};
 
 fn font_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -314,6 +314,51 @@ fn singleton_tatweel_opportunity_is_unsafe_to_break() {
         ),
         "[5=1+200#5|1=0+200]"
     );
+}
+
+/// A part of the text shaped with the rest as context takes the same forms
+/// as in the whole text, also when shaping reverses the buffer because its
+/// direction is not its script's own. HarfBuzz main has the same bug.
+#[test]
+fn context_is_reversed_with_the_buffer() {
+    let font_data =
+        include_bytes!("../fonts/in-house/65984dfce552a785f564422aadf4715fa07795ad.ttf");
+    let font = Font::new(font_data.as_slice(), 0).unwrap();
+    let instance = font.instance_builder().build();
+    let shaper = ShaperFont::new(&instance);
+
+    for direction in [Direction::LeftToRight, Direction::RightToLeft] {
+        let glyphs = |pre_context: &str, text: &str, post_context: &str| {
+            let mut buffer = Buffer::new();
+            buffer.push_str(text);
+            buffer.set_pre_context(pre_context);
+            buffer.set_post_context(post_context);
+            buffer.set_direction(direction);
+            buffer.guess_segment_properties();
+            shape(&shaper, &mut buffer, ShapeOptions::new()).unwrap();
+
+            let pre_context: Vec<u32> = pre_context.chars().rev().map(u32::from).collect();
+            let post_context: Vec<u32> = post_context.chars().map(u32::from).collect();
+            assert_eq!(buffer.pre_context_codepoints(), pre_context);
+            assert_eq!(buffer.post_context_codepoints(), post_context);
+
+            let mut infos = buffer.glyph_infos().to_vec();
+            infos.sort_by_key(|info| info.cluster);
+            infos.iter().map(|info| info.glyph_id).collect::<Vec<_>>()
+        };
+
+        let whole = glyphs("", "\u{0628}\u{0627}", "");
+        assert_eq!(
+            glyphs("", "\u{0628}", "\u{0627}"),
+            whole[..1],
+            "{direction:?}"
+        );
+        assert_eq!(
+            glyphs("\u{0628}", "\u{0627}", ""),
+            whole[1..],
+            "{direction:?}"
+        );
+    }
 }
 
 // https://github.com/harfbuzz/harfbuzz/issues/6536

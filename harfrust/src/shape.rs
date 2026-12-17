@@ -197,6 +197,9 @@ impl OtShapeContext<'_, '_, '_> {
 
         self.buffer.deallocate_unicode_vars();
 
+        if self.buffer.direction != self.target_direction {
+            self.buffer.swap_context();
+        }
         self.buffer.direction = self.target_direction;
     }
 
@@ -751,6 +754,7 @@ fn ensure_native_direction(buffer: &mut Buffer) {
     {
         reverse_graphemes(buffer);
         buffer.direction = buffer.direction.reverse();
+        buffer.swap_context();
     }
 }
 
