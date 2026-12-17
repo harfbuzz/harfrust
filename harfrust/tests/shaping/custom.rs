@@ -446,3 +446,27 @@ fn glyph_flags_003() {
         "[X|A@586,0#1|B@1225,0#1|C@1851,0#1|E@2447,0#1]"
     );
 }
+
+#[test]
+fn glyph_flags_004() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1a5face3fcbd929d228235c2f72bbd6f8eb37424.ttf",
+            "\u{0930}\u{094D}\u{200C}\u{0907}",
+            "--show-flags --unsafe-to-concat",
+        ),
+        "[radeva=0+409#2|viramadeva=0@-23,0+0#2|space=2+0#3|uni25CC=3+510#3|ideva=3+491#3]"
+    );
+}
+
+#[test]
+fn glyph_flags_005() {
+    assert_eq!(
+        shape(
+            "tests/fonts/text-rendering-tests/FDArrayTest257.otf",
+            "\u{0B85}\u{200C}\u{0BC2}",
+            "--show-flags --unsafe-to-concat",
+        ),
+        "[gid134=0+1000|gid33=1+0#3|gid205=1+1000#3|gid195=1+1000#3]"
+    );
+}

@@ -1,3 +1,5 @@
 tests/fonts/aots/gpos_chaining1_boundary_f1.otf;--show-flags --features="test";U+0000,U+0014,U+0015,U+0016,U+0017,U+0000;
 tests/fonts/text-rendering-tests/TestMORXTwenty.ttf;--remove-default-ignorables --show-flags;U+0045,U+0045;
 tests/fonts/text-rendering-tests/TestMORXThirtyfive.ttf;--show-flags --ned --remove-default-ignorables;U+0058,U+0041;
+tests/fonts/in-house/1a5face3fcbd929d228235c2f72bbd6f8eb37424.ttf;--show-flags --unsafe-to-concat;U+0930,U+094D,U+200C,U+0907;
+tests/fonts/text-rendering-tests/FDArrayTest257.otf;--show-flags --unsafe-to-concat;U+0B85,U+200C,U+0BC2;
