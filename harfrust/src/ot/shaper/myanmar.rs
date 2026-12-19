@@ -7,7 +7,7 @@ use crate::plan::ShapePlan;
 use crate::ShaperFont;
 use crate::{GlyphInfo, Tag};
 
-pub const MYANMAR_SHAPER: OtShaper = OtShaper {
+pub static MYANMAR_SHAPER: OtShaper = OtShaper {
     collect_features: Some(collect_features),
     override_features: None,
     create_data: None,
@@ -43,7 +43,7 @@ impl GlyphInfo {
 // Ugly Zawgyi encoding.
 // Disable all auto processing.
 // https://github.com/harfbuzz/harfbuzz/issues/1162
-pub const MYANMAR_ZAWGYI_SHAPER: OtShaper = OtShaper {
+pub static MYANMAR_ZAWGYI_SHAPER: OtShaper = OtShaper {
     collect_features: None,
     override_features: None,
     create_data: None,

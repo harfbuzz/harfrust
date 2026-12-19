@@ -4,7 +4,7 @@ use crate::buffer::Buffer;
 use crate::plan::ShapePlan;
 use crate::unicode::{self, combining_class, modified_combining_class, Codepoint};
 
-pub const HEBREW_SHAPER: OtShaper = OtShaper {
+pub static HEBREW_SHAPER: OtShaper = OtShaper {
     collect_features: None,
     override_features: None,
     create_data: None,

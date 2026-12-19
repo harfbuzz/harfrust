@@ -792,7 +792,7 @@ fn reorder_modifier_combining_marks(
     Some(())
 }
 
-pub const ARABIC_SHAPER: OtShaper = OtShaper {
+pub static ARABIC_SHAPER: OtShaper = OtShaper {
     collect_features: Some(collect_features),
     override_features: None,
     create_data: Some(|plan| Box::new(data_create_arabic(plan))),

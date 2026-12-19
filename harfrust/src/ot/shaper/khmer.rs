@@ -8,7 +8,7 @@ use crate::ShaperFont;
 use crate::{GlyphInfo, Mask, Tag};
 use alloc::boxed::Box;
 
-pub const KHMER_SHAPER: OtShaper = OtShaper {
+pub static KHMER_SHAPER: OtShaper = OtShaper {
     collect_features: Some(collect_features),
     override_features: Some(override_features),
     create_data: Some(|plan| Box::new(KhmerShapePlan::new(plan))),

@@ -6,7 +6,7 @@ use crate::unicode::GeneralCategory;
 use crate::Script;
 use crate::ShaperFont;
 
-pub const THAI_SHAPER: OtShaper = OtShaper {
+pub static THAI_SHAPER: OtShaper = OtShaper {
     collect_features: None,
     override_features: None,
     create_data: None,

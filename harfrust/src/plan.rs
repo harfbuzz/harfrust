@@ -285,6 +285,7 @@ fn features_equivalent(features_a: &[Feature], features_b: &[Feature]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{ShapePlan, ShapePlanKey};
+    use crate::ot::shaper::ZeroWidthMarks;
     use crate::{Direction, Font, Language, Script};
 
     fn check_languages(data: &'static [u8], first: &str, alias: &str, other: &str) {
@@ -364,5 +365,19 @@ mod tests {
     fn test_shape_plan_is_send_and_sync() {
         fn ensure_send_and_sync<T: Send + Sync>() {}
         ensure_send_and_sync::<ShapePlan>();
+    }
+
+    #[test]
+    fn morx_replaces_only_script_specific_shapers() {
+        let data: &'static [u8] =
+            include_bytes!("../tests/fonts/in-house/007e2c13e6baf28a7f1e8f981c2db0cb850b1f1f.ttf");
+        let font = Font::new(data, 0).unwrap();
+        let zero_width_marks = |script| {
+            ShapePlan::new(&font, Direction::LeftToRight, Some(script), None, &[])
+                .ot_shaper
+                .zero_width_marks
+        };
+        assert!(zero_width_marks(Script::LATIN) == ZeroWidthMarks::ByGdefLate);
+        assert!(zero_width_marks(Script::ARABIC) == ZeroWidthMarks::None);
     }
 }

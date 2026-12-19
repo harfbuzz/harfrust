@@ -18,7 +18,7 @@ use crate::unicode::{CharExt, Codepoint};
 use crate::ShaperFont;
 use crate::{GlyphInfo, Mask, Script, Tag};
 
-pub const INDIC_SHAPER: OtShaper = OtShaper {
+pub static INDIC_SHAPER: OtShaper = OtShaper {
     collect_features: Some(collect_features),
     override_features: Some(override_features),
     create_data: Some(|plan| Box::new(IndicShapePlan::new(plan))),

@@ -10,7 +10,7 @@ use crate::ShaperFont;
 use crate::{GlyphInfo, Mask, Script, Tag};
 use alloc::boxed::Box;
 
-pub const UNIVERSAL_SHAPER: OtShaper = OtShaper {
+pub static UNIVERSAL_SHAPER: OtShaper = OtShaper {
     collect_features: Some(collect_features),
     override_features: None,
     create_data: Some(|plan| Box::new(UniversalShapePlan::new(plan))),
