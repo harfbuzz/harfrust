@@ -402,7 +402,7 @@ fn setup_masks_hangul(plan: &ShapePlan, _: &ShaperFont<'_, '_>, buffer: &mut Buf
     buffer.deallocate_var(GlyphInfo::HANGUL_SHAPING_FEATURE_VAR);
 }
 
-pub const HANGUL_SHAPER: OtShaper = OtShaper {
+pub static HANGUL_SHAPER: OtShaper = OtShaper {
     collect_features: Some(collect_features_hangul),
     override_features: Some(override_features_hangul),
     create_data: Some(|plan| Box::new(data_create_hangul(&plan.ot_map))),

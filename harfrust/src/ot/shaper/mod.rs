@@ -65,7 +65,7 @@ pub enum ZeroWidthMarks {
 pub type DecomposeFn = fn(&NormalizeContext, Codepoint) -> Option<(Codepoint, Codepoint)>;
 pub type ComposeFn = fn(&NormalizeContext, Codepoint, Codepoint) -> Option<Codepoint>;
 
-pub const DEFAULT_SHAPER: OtShaper = OtShaper {
+pub static DEFAULT_SHAPER: OtShaper = OtShaper {
     collect_features: None,
     override_features: None,
     create_data: None,
@@ -134,7 +134,7 @@ pub struct OtShaper {
 
 // Same as default but no mark advance zeroing / fallback positioning.
 // Dumbest shaper ever, basically.
-pub const DUMBER_SHAPER: OtShaper = OtShaper {
+pub static DUMBER_SHAPER: OtShaper = OtShaper {
     collect_features: None,
     override_features: None,
     create_data: None,
