@@ -4807,6 +4807,18 @@ fn arabic_phags_pa_014() {
 }
 
 #[test]
+fn arabic_phags_pa_015() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/ec404b8524cd56efa5d25524cc8541a0b6604b4f.ttf",
+            "\u{A861}\u{200D}",
+            "--direction=rtl",
+        ),
+        "[uniA861.fin=0+337|space=0+0]"
+    );
+}
+
+#[test]
 fn arabic_stch_001() {
     assert_eq!(
         shape(
@@ -52357,6 +52369,18 @@ fn emoji_004() {
 fn emoji_005() {
     assert_eq!(
         shape(
+            "tests/fonts/in-house/3cf6f8ac6d647473a43a3100e7494b202b2cfafe.ttf",
+            "\u{1F481}\u{1F3FB}\u{200D}\u{2642}\u{FE0F}",
+            "--font-funcs=ot --script=arab --direction=l",
+        ),
+        "[gid7=0+2550]"
+    );
+}
+
+#[test]
+fn emoji_006() {
+    assert_eq!(
+        shape(
             "tests/fonts/in-house/8d9c4b193808b8bde94389ba7831c1fc6f9e794e.ttf",
             "\u{1F3F4}\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}",
             "",
@@ -53869,6 +53893,30 @@ fn indic_init_009() {
             "",
         ),
         "[ka=0+600|iMatra=1+250|ka=1+600]"
+    );
+}
+
+#[test]
+fn indic_init_010() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/07987093c6917f29102c0089db20b8f438499d9f.ttf",
+            "\u{0915}\u{093F}",
+            "--direction=rtl --unicodes-after=U+0915,U+0020",
+        ),
+        "[iMatra=0+250|ka=0+600]"
+    );
+}
+
+#[test]
+fn indic_init_011() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/07987093c6917f29102c0089db20b8f438499d9f.ttf",
+            "\u{0915}\u{093F}",
+            "--direction=rtl --unicodes-before=U+0915 --unicodes-after=U+0020,U+0915",
+        ),
+        "[iMatra.init=0+250|ka=0+600]"
     );
 }
 
@@ -55504,6 +55552,114 @@ fn item_context_009() {
 fn item_context_010() {
     assert_eq!(
         shape(
+            "tests/fonts/in-house/65984dfce552a785f564422aadf4715fa07795ad.ttf",
+            "\u{0628}\u{0627}",
+            "--direction=ltr",
+        ),
+        "[uni0628=0+778|uni0627=1+289]"
+    );
+}
+
+#[test]
+fn item_context_011() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/65984dfce552a785f564422aadf4715fa07795ad.ttf",
+            "\u{0628}",
+            "--direction=ltr --unicodes-after=U+0627",
+        ),
+        "[uni0628=0+778]"
+    );
+}
+
+#[test]
+fn item_context_012() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/65984dfce552a785f564422aadf4715fa07795ad.ttf",
+            "\u{0627}",
+            "--direction=ltr --unicodes-before=U+0628",
+        ),
+        "[uni0627=0+289]"
+    );
+}
+
+#[test]
+fn item_context_013() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/65984dfce552a785f564422aadf4715fa07795ad.ttf",
+            "\u{0628}",
+            "--direction=ltr --unicodes-before=U+0627,U+064E --unicodes-after=U+0628",
+        ),
+        "[uniFE92=0+341]"
+    );
+}
+
+#[test]
+fn item_context_014() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/65984dfce552a785f564422aadf4715fa07795ad.ttf",
+            "\u{0628}\u{200D}\u{0627}",
+            "--direction=ltr",
+        ),
+        "[uniFE90=0+821|uni0627=2+289]"
+    );
+}
+
+#[test]
+fn item_context_015() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/65984dfce552a785f564422aadf4715fa07795ad.ttf",
+            "\u{0628}\u{0627}\u{200D}",
+            "--direction=ltr",
+        ),
+        "[uni0628=0+778|uniFE8E=1+316]"
+    );
+}
+
+#[test]
+fn item_context_016() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/65984dfce552a785f564422aadf4715fa07795ad.ttf",
+            "\u{0020}\u{200D}\u{0628}\u{200C}",
+            "--direction=ltr",
+        ),
+        "[.notdef=0+600|uniFE91=2+301]"
+    );
+}
+
+#[test]
+fn item_context_017() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/65984dfce552a785f564422aadf4715fa07795ad.ttf",
+            "\u{200D}\u{0628}",
+            "--direction=ltr",
+        ),
+        "[uniFE91=0+301]"
+    );
+}
+
+#[test]
+fn item_context_018() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/65984dfce552a785f564422aadf4715fa07795ad.ttf",
+            "\u{0628}\u{200D}\u{064E}\u{0627}",
+            "--direction=ltr --cluster-level=2",
+        ),
+        "[uni064E=1+0|uniFE90=0+821|uni0627=3+289]"
+    );
+}
+
+#[test]
+fn item_context_019() {
+    assert_eq!(
+        shape(
             "tests/fonts/in-house/3105b51976b879032c66aa93a634b3b3672cd344.ttf",
             "\u{064E}",
             "--bot",
@@ -55513,7 +55669,7 @@ fn item_context_010() {
 }
 
 #[test]
-fn item_context_011() {
+fn item_context_020() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/3105b51976b879032c66aa93a634b3b3672cd344.ttf",

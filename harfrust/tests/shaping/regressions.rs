@@ -318,7 +318,7 @@ fn singleton_tatweel_opportunity_is_unsafe_to_break() {
 
 /// A part of the text shaped with the rest as context takes the same forms
 /// as in the whole text, also when shaping reverses the buffer because its
-/// direction is not its script's own. HarfBuzz main has the same bug.
+/// direction differs from the script's native direction.
 #[test]
 fn context_is_reversed_with_the_buffer() {
     let font_data =
@@ -347,17 +347,19 @@ fn context_is_reversed_with_the_buffer() {
             infos.iter().map(|info| info.glyph_id).collect::<Vec<_>>()
         };
 
-        let whole = glyphs("", "\u{0628}\u{0627}", "");
-        assert_eq!(
-            glyphs("", "\u{0628}", "\u{0627}"),
-            whole[..1],
-            "{direction:?}"
-        );
-        assert_eq!(
-            glyphs("\u{0628}", "\u{0627}", ""),
-            whole[1..],
-            "{direction:?}"
-        );
+        for joiner in ["", "\u{200D}"] {
+            let whole = glyphs("", &format!("\u{0628}{joiner}\u{0627}"), "");
+            assert_eq!(
+                glyphs("", "\u{0628}", &format!("{joiner}\u{0627}")),
+                whole[..1],
+                "{direction:?} {joiner:?}"
+            );
+            assert_eq!(
+                glyphs(&format!("\u{0628}{joiner}"), "\u{0627}", ""),
+                whole[1..],
+                "{direction:?} {joiner:?}"
+            );
+        }
     }
 }
 
