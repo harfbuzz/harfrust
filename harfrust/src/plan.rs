@@ -9,7 +9,7 @@ use crate::ot::shaper::OtShaper;
 use crate::ot::map::*;
 use crate::LayoutData;
 use crate::{
-    font::Font, Direction, Feature, Language, Mask, Script, ShapePlanner, Shaper, ShaperFont,
+    font::Font, Direction, Feature, Language, Mask, Script, ShapePlanner, Shaper, ShaperFont, Tag,
 };
 use read_fonts::types::F2Dot14;
 
@@ -90,7 +90,8 @@ impl ShapePlan {
             "Direction must not be Invalid"
         );
         let mut planner = ShapePlanner::new(layout, direction, script, language);
-        planner.collect_features(user_features);
+        let user_features: SmallVec<_> = plan_features(user_features).copied().collect();
+        planner.collect_features(&user_features);
         planner.compile(user_features)
     }
 
@@ -262,24 +263,24 @@ impl<'a> ShapePlanKey<'a> {
         self.matches_segment_properties(plan)
             && self.feature_variations == *plan.ot_map.feature_variations()
             && self.lookup_coords == plan.ot_map.lookup_coords()
-            && features_equivalent(self.features, &plan.user_features)
+            && plan_features(self.features)
+                .map(feature_key)
+                .eq(plan.user_features.iter().map(feature_key))
     }
 }
 
-fn features_equivalent(features_a: &[Feature], features_b: &[Feature]) -> bool {
-    if features_a.len() != features_b.len() {
-        return false;
-    }
-    for (a, b) in features_a.iter().zip(features_b) {
-        if a.tag != b.tag
-            || a.value != b.value
-            || (a.start == Feature::GLOBAL_START && a.end == Feature::GLOBAL_END)
-                != (b.start == Feature::GLOBAL_START && b.end == Feature::GLOBAL_END)
-        {
-            return false;
-        }
-    }
-    true
+fn feature_key(f: &Feature) -> (Tag, u32, bool) {
+    (f.tag, f.value, f.is_global())
+}
+
+// Consecutive ranges with the same setting need just one mask. Shaping
+// applies the original ranges, in order, when executing the plan.
+fn plan_features(features: &[Feature]) -> impl Iterator<Item = &Feature> {
+    let mut previous = None;
+    features.iter().filter(move |f| {
+        let key = feature_key(f);
+        previous.replace(key) != Some(key) || f.is_global()
+    })
 }
 
 #[cfg(test)]
@@ -287,6 +288,47 @@ mod tests {
     use super::{ShapePlan, ShapePlanKey};
     use crate::ot::shaper::ZeroWidthMarks;
     use crate::{Direction, Font, Language, Script};
+
+    #[test]
+    fn keys_ignore_repeated_ranges_but_preserve_overrides() {
+        use crate::{shape, Buffer, ShapeOptions, ShaperFont};
+
+        let data =
+            include_bytes!("../tests/fonts/in-house/8f0b8947e8c9bc0c11ac95d91654bd1b769e494a.ttf");
+        let font = Font::new(data.as_slice(), 0).unwrap();
+        let direction = Direction::LeftToRight;
+        let key = || ShapePlanKey::new(&font, None, direction);
+        let ranges = ["salt[0]", "salt[2]", "salt[4:]"].map(|s| s.parse().unwrap());
+        let one = ShapePlan::new(&font, direction, None, None, &ranges[..1]);
+        assert!(key().features(&ranges).matches(&one));
+        assert!(!key().features(&[]).matches(&one));
+
+        // The shared plan still applies every range supplied at execution.
+        let mut buffer = Buffer::new();
+        buffer.push_str("aaaaa");
+        buffer.set_direction(direction);
+        shape(
+            &ShaperFont::new(&font),
+            &mut buffer,
+            ShapeOptions::new().plan(Some(&one)).features(&ranges),
+        )
+        .unwrap();
+        assert_eq!(buffer.len(), 5);
+        for (i, glyph) in buffer.glyph_infos().iter().enumerate() {
+            assert_eq!(glyph.glyph_id, if i % 2 == 0 { 8 } else { 7 }); // a.one and a
+        }
+
+        let global = "salt".parse().unwrap();
+        let overrides = [ranges[0], ranges[1], global];
+        let plan = ShapePlan::new(&font, direction, None, None, &overrides);
+        assert!(key().features(&overrides[1..]).matches(&plan));
+        assert!(!key().features(&[global, ranges[0]]).matches(&plan));
+        assert!(!key().features(&overrides).matches(&one));
+        for other in ["salt[2]=2", "kern[2]"] {
+            let pair = [ranges[0], other.parse().unwrap()];
+            assert!(!key().features(&pair).matches(&one));
+        }
+    }
 
     fn check_languages(data: &'static [u8], first: &str, alias: &str, other: &str) {
         let font = Font::new(data, 0).unwrap();
