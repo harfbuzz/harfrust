@@ -120,8 +120,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
                             && 0x0907 == cur_glyph(buffer, 2)
                         {
                             next_vowel_constraint_glyph(buffer);
-                            next_vowel_constraint_glyph(buffer);
-                            output_dotted_circle(buffer);
+                            matched = true;
                         }
                     }
                     _ => {}
@@ -266,8 +265,7 @@ pub fn preprocess_text_vowel_constraints(buffer: &mut Buffer) {
                 #[allow(unused_mut)]
                 let mut matched = false;
                 if 0x0B85 == cur_glyph(buffer, 0) && 0x0BC2 == cur_glyph(buffer, 1) {
-                    next_vowel_constraint_glyph(buffer);
-                    output_dotted_circle(buffer);
+                    matched = true;
                 }
                 next_vowel_constraint_glyph(buffer);
                 if matched {
