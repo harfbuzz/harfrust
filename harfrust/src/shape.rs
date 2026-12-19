@@ -693,6 +693,10 @@ impl OtShapeContext<'_, '_, '_> {
 
 fn form_clusters(buffer: &mut Buffer) {
     if buffer.scratch_flags & HB_BUFFER_SCRATCH_FLAG_HAS_CONTINUATIONS != 0 {
+        if let Some(first) = buffer.info_slice_mut().first_mut() {
+            first.clear_continuation();
+        }
+
         foreach_grapheme!(buffer, start, end, {
             buffer.merge_grapheme_clusters(start, end);
         });
@@ -752,10 +756,6 @@ fn ensure_native_direction(buffer: &mut Buffer) {
     if (dir.is_horizontal() && dir != hor && hor != Direction::Invalid)
         || (dir.is_vertical() && dir != Direction::TopToBottom)
     {
-        // Keep the first grapheme distinct when it moves to the end.
-        if let Some(first) = buffer.info_slice_mut().first_mut() {
-            first.clear_continuation();
-        }
         reverse_graphemes(buffer);
         buffer.direction = buffer.direction.reverse();
         buffer.swap_context();

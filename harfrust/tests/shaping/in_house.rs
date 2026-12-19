@@ -55681,6 +55681,18 @@ fn item_context_020() {
 }
 
 #[test]
+fn item_context_021() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/3105b51976b879032c66aa93a634b3b3672cd344.ttf",
+            "\u{064E}",
+            "--bot --script=arab --direction=ltr",
+        ),
+        "[uni064E=0@72,-210+0|uni25CC=0+679]"
+    );
+}
+
+#[test]
 fn kbts_002() {
     assert_eq!(
         shape(
