@@ -2169,7 +2169,7 @@ impl Buffer {
     /// Both endpoints are output-buffer indices.
     pub(crate) fn unsafe_to_break_in_outbuffer(&mut self, start: usize, end: usize) {
         debug_assert!(start <= end && end <= self.out_len);
-        if end - start < 2 {
+        if end - start < 2 || !self.successful || !self.charge_ops(end - start) {
             return;
         }
         let cluster = self._infos_find_min_cluster(self.out_info(), start, end, None);
@@ -2218,14 +2218,11 @@ impl Buffer {
                 self._infos_set_glyph_flags(false, start, end, cluster, mask);
             }
         } else {
-            debug_assert!(start <= self.out_len);
-            debug_assert!(self.idx <= end);
-
+            let out_len = self.out_len;
             if !interior {
-                let range_end = self.out_len;
                 for info in self
                     .out_info_mut()
-                    .get_mut(start..range_end)
+                    .get_mut(start..out_len)
                     .unwrap_or_default()
                 {
                     info.mask |= mask;
@@ -2236,14 +2233,9 @@ impl Buffer {
                 }
             } else {
                 let mut cluster = self._infos_find_min_cluster(&self.info, self.idx, end, None);
-                cluster = self._infos_find_min_cluster(
-                    self.out_info(),
-                    start,
-                    self.out_len,
-                    Some(cluster),
-                );
+                cluster =
+                    self._infos_find_min_cluster(self.out_info(), start, out_len, Some(cluster));
 
-                let out_len = self.out_len;
                 self._infos_set_glyph_flags(true, start, out_len, cluster, mask);
                 self._infos_set_glyph_flags(false, self.idx, end, cluster, mask);
             }
@@ -2252,7 +2244,7 @@ impl Buffer {
 
     /// Adds glyph flags in mask to infos with clusters between start and end.
     /// The start index will be from out-buffer if from_out_buffer is true.
-    /// If interior is true, then the cluster having the minimum value is skipped. */
+    /// If interior is true, then the cluster having the minimum value is skipped.
     fn set_glyph_flags(
         &mut self,
         flags: GlyphFlags,
@@ -2261,12 +2253,8 @@ impl Buffer {
         interior: Option<bool>,
         from_out_buffer: Option<bool>,
     ) {
-        // If the range is not specified, ie. whole buffer, allow it.
-        // But if range *is* specified, reject if range is too large.
-        if let (Some(start), Some(end)) = (start, end) {
-            if end.wrapping_sub(start) > 255 {
-                return;
-            }
+        if !self.successful {
+            return;
         }
 
         let start = start.unwrap_or(0);
@@ -2274,7 +2262,22 @@ impl Buffer {
         let interior = interior.unwrap_or(false);
         let from_out_buffer = from_out_buffer.unwrap_or(false);
 
-        if interior && !from_out_buffer && end - start < 2 {
+        let count = if from_out_buffer && self.have_output {
+            // After expansion the output start can exceed the input end.
+            if start > self.out_len || end < self.idx {
+                self.index_failed();
+                return;
+            }
+            (self.out_len - start) + (end - self.idx)
+        } else {
+            if end <= start {
+                return;
+            }
+            end - start
+        };
+
+        // Overlapping ranges can take quadratic time. Charge both halves up front.
+        if (interior && count < 2) || !self.charge_ops(count) {
             return;
         }
 
@@ -2593,12 +2596,6 @@ impl Buffer {
     ) {
         if start == end {
             return;
-        }
-
-        // Charged as in HarfBuzz's hb_buffer_t::_infos_set_glyph_flags().
-        self.max_ops -= (end - start) as i32;
-        if self.max_ops < 0 {
-            self.successful = false;
         }
 
         let cluster_level = self.cluster_level;
@@ -3133,6 +3130,54 @@ mod tests {
                 assert_eq!(buffer.max_ops, remaining);
             }
         }
+    }
+
+    #[test]
+    fn flag_ranges_after_expansion() {
+        let mut buffer = Buffer::new();
+        buffer.push_str("xyabcd");
+        buffer.clear_output();
+        buffer.replace_glyphs(1, 6, &[1; 6]);
+        buffer.next_glyphs(2);
+
+        // The range covers "ya" in the output and "bc" in the input.
+        buffer.max_ops = 4;
+        buffer.unsafe_to_break_from_outbuffer(Some(6), Some(5));
+        assert!(buffer.successful);
+        assert_eq!(buffer.max_ops, 0);
+        let flags = GlyphFlags::UNSAFE_TO_BREAK | GlyphFlags::UNSAFE_TO_CONCAT;
+        assert_eq!(buffer.out_info()[6].mask, 0);
+        assert_eq!(buffer.out_info()[7].flags(), flags);
+        assert_eq!(buffer.info[3].flags(), flags);
+        assert_eq!(buffer.info[4].flags(), flags);
+        assert_eq!(buffer.info[5].mask, 0);
+
+        buffer.unsafe_to_break_in_outbuffer(5, 8);
+        assert!(!buffer.successful);
+        assert_eq!(buffer.out_info()[6].mask, 0);
+    }
+
+    #[test]
+    fn long_flag_ranges() {
+        let mut buffer = Buffer::new();
+        buffer.flags = BufferFlags::PRODUCE_UNSAFE_TO_CONCAT;
+        buffer.push_latin1(&[b'a'; 258], 0);
+
+        // A pair lookup can skip enough glyphs to span more than 255.
+        buffer.max_ops = 512;
+        buffer.unsafe_to_break(Some(1), Some(257));
+        buffer.unsafe_to_concat(Some(1), Some(257));
+        assert!(buffer.successful);
+        assert_eq!(buffer.max_ops, 0);
+        for (i, info) in buffer.glyph_infos().iter().enumerate() {
+            assert_eq!(info.unsafe_to_break(), (2..257).contains(&i));
+            assert_eq!(info.unsafe_to_concat(), (1..257).contains(&i));
+        }
+
+        buffer.max_ops = 255;
+        buffer.unsafe_to_concat(Some(0), Some(256));
+        assert!(!buffer.successful);
+        assert!(!buffer.info[0].unsafe_to_concat());
     }
 
     #[test]
