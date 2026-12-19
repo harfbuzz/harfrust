@@ -2465,6 +2465,13 @@ impl Buffer {
         self.context_len[side] = 0;
     }
 
+    /// Swaps the pre-context and post-context. Once the buffer's contents are
+    /// reversed, the text that followed them comes before them.
+    pub(crate) fn swap_context(&mut self) {
+        self.context.swap(0, 1);
+        self.context_len.swap(0, 1);
+    }
+
     pub(crate) fn sort(
         &mut self,
         start: usize,
