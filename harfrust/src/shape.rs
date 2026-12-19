@@ -197,6 +197,9 @@ impl OtShapeContext<'_, '_, '_> {
 
         self.buffer.deallocate_unicode_vars();
 
+        if self.buffer.direction != self.target_direction {
+            self.buffer.swap_context();
+        }
         self.buffer.direction = self.target_direction;
     }
 
@@ -690,6 +693,10 @@ impl OtShapeContext<'_, '_, '_> {
 
 fn form_clusters(buffer: &mut Buffer) {
     if buffer.scratch_flags & HB_BUFFER_SCRATCH_FLAG_HAS_CONTINUATIONS != 0 {
+        if let Some(first) = buffer.info_slice_mut().first_mut() {
+            first.clear_continuation();
+        }
+
         foreach_grapheme!(buffer, start, end, {
             buffer.merge_grapheme_clusters(start, end);
         });
@@ -751,6 +758,7 @@ fn ensure_native_direction(buffer: &mut Buffer) {
     {
         reverse_graphemes(buffer);
         buffer.direction = buffer.direction.reverse();
+        buffer.swap_context();
     }
 }
 

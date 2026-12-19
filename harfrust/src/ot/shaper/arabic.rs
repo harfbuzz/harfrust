@@ -286,6 +286,7 @@ pub struct ArabicShapePlan {
     // having to do a "if (... < NONE) ..." and just rely on the fact that
     // mask_array[NONE] == 0.
     mask_array: [Mask; ARABIC_FEATURES.len() + 1],
+    direction: Direction,
     has_stch: bool,
     fallback_plan: Once<Option<arabic_fallback::FallbackPlan>>,
 }
@@ -300,12 +301,13 @@ pub fn data_create_arabic(plan: &ShapePlan) -> ArabicShapePlan {
 
     ArabicShapePlan {
         mask_array,
+        direction: plan.direction,
         has_stch,
         fallback_plan: Once::new(),
     }
 }
 
-fn arabic_joining(buffer: &mut Buffer) -> Option<()> {
+fn arabic_joining(buffer: &mut Buffer, reversed: bool) -> Option<()> {
     let mut prev: Option<usize> = None;
     let mut state = 0;
 
@@ -323,12 +325,12 @@ fn arabic_joining(buffer: &mut Buffer) -> Option<()> {
         break;
     }
 
-    for i in 0..buffer.len {
+    let mut join = |buffer: &mut Buffer, i: usize| -> Option<()> {
         let info = buffer.info.get_mut(i)?;
         let this_type = get_joining_type(info.as_codepoint(), info.general_category());
         if this_type == ArabicJoiningType::T {
             info.set_arabic_shaping_action(arabic_action::NONE);
-            continue;
+            return Some(());
         }
 
         let entry = &STATE_TABLE[state][this_type as usize];
@@ -338,14 +340,14 @@ fn arabic_joining(buffer: &mut Buffer) -> Option<()> {
                     .info
                     .get_mut(prev)?
                     .set_arabic_shaping_action(entry.0);
-                buffer.safe_to_insert_tatweel(Some(prev), Some(i + 1));
+                buffer.safe_to_insert_tatweel(Some(prev.min(i)), Some(prev.max(i) + 1));
             }
         }
         // States that have a possible prev_action.
         else {
             if let Some(prev) = prev {
                 if this_type >= ArabicJoiningType::R || (2 <= state && state <= 5) {
-                    buffer.unsafe_to_concat(Some(prev), Some(i + 1));
+                    buffer.unsafe_to_concat(Some(prev.min(i)), Some(prev.max(i) + 1));
                 }
             } else {
                 if this_type >= ArabicJoiningType::R {
@@ -358,6 +360,21 @@ fn arabic_joining(buffer: &mut Buffer) -> Option<()> {
 
         prev = Some(i);
         state = entry.2 as usize;
+        Some(())
+    };
+
+    // Reversing the run kept graphemes intact. Read each one backwards
+    // for joining so a ZWJ still acts between its original neighbors.
+    if reversed && buffer.scratch_flags & HB_BUFFER_SCRATCH_FLAG_HAS_DEFAULT_IGNORABLES != 0 {
+        foreach_grapheme!(buffer, start, end, {
+            for i in (start..end).rev() {
+                join(buffer, i)?;
+            }
+        });
+    } else {
+        for i in 0..buffer.len {
+            join(buffer, i)?;
+        }
     }
 
     // Copied so the buffer can be updated while walking it.
@@ -417,7 +434,7 @@ pub fn setup_masks_inner(
     script: Option<Script>,
     buffer: &mut Buffer,
 ) {
-    if arabic_joining(buffer).is_none() {
+    if arabic_joining(buffer, arabic_plan.direction != buffer.direction).is_none() {
         buffer.index_failed();
     }
     if script == Some(Script::MONGOLIAN) {
