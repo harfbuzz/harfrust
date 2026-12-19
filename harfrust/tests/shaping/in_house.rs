@@ -62636,6 +62636,54 @@ fn unsafe_to_concat_004() {
 fn unsafe_to_concat_005() {
     assert_eq!(
         shape(
+            "tests/fonts/in-house/07987093c6917f29102c0089db20b8f438499d9f.ttf",
+            "\u{0915}\u{0020}\u{0915}\u{093F}",
+            "--show-flags --unsafe-to-concat",
+        ),
+        "[ka=0+600|space=1+500|iMatra.init=2+250#2|ka=2+600#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_006() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/07987093c6917f29102c0089db20b8f438499d9f.ttf",
+            "\u{0915}\u{0020}\u{0915}\u{093F}",
+            "--show-flags --unsafe-to-concat --features=init=0",
+        ),
+        "[ka=0+600|space=1+500|iMatra=2+250#2|ka=2+600#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_007() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/07987093c6917f29102c0089db20b8f438499d9f.ttf",
+            "\u{0915}\u{093F}\u{0020}\u{0915}",
+            "--show-flags --unsafe-to-concat --direction=rtl",
+        ),
+        "[ka=3+600|space=2+500#2|iMatra.init=0+250|ka=0+600]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_008() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/07987093c6917f29102c0089db20b8f438499d9f.ttf",
+            "\u{200D}\u{0020}\u{0915}",
+            "--show-flags --unsafe-to-concat --direction=rtl",
+        ),
+        "[ka=2+600|space=1+500#2|space=0+0]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_009() {
+    assert_eq!(
+        shape(
             "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
             "\u{0031}\u{2044}\u{0032}\u{0020}\u{0031}\u{2044}\u{0032}",
             "--no-positions",
@@ -62645,7 +62693,7 @@ fn unsafe_to_concat_005() {
 }
 
 #[test]
-fn unsafe_to_concat_006() {
+fn unsafe_to_concat_010() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
@@ -62657,7 +62705,7 @@ fn unsafe_to_concat_006() {
 }
 
 #[test]
-fn unsafe_to_concat_007() {
+fn unsafe_to_concat_011() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",
@@ -62669,7 +62717,7 @@ fn unsafe_to_concat_007() {
 }
 
 #[test]
-fn unsafe_to_concat_008() {
+fn unsafe_to_concat_012() {
     assert_eq!(
         shape(
             "tests/fonts/in-house/15dfc433a135a658b9f4b1a861b5cdd9658ccbb9.ttf",

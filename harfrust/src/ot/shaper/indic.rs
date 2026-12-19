@@ -581,7 +581,23 @@ fn setup_masks(_: &ShapePlan, _: &ShaperFont<'_, '_>, buffer: &mut Buffer) {
     }
 }
 
-fn setup_syllables(_: &ShapePlan, _: &ShaperFont<'_, '_>, buffer: &mut Buffer) -> Option<bool> {
+// Mark the internal cluster boundary before a syllable in shaping order.
+// In a reversed run the preceding glyph carries this boundary in input order.
+fn unsafe_to_concat_before(plan: &ShapePlan, buffer: &mut Buffer, start: usize) -> Option<()> {
+    if start == 0 || buffer.info.get(start - 1)?.cluster == buffer.info.get(start)?.cluster {
+        return Some(());
+    }
+
+    let i = if plan.direction == buffer.direction {
+        start
+    } else {
+        start - 1
+    };
+    buffer.unsafe_to_concat(Some(i), Some(i + 1));
+    Some(())
+}
+
+fn setup_syllables(plan: &ShapePlan, _: &ShaperFont<'_, '_>, buffer: &mut Buffer) -> Option<bool> {
     buffer.allocate_var(GlyphInfo::SYLLABLE_VAR);
 
     indic_machine::find_syllables_indic(buffer);
@@ -591,6 +607,11 @@ fn setup_syllables(_: &ShapePlan, _: &ShaperFont<'_, '_>, buffer: &mut Buffer) -
     while start < buffer.len {
         record_syllable_cut(buffer, start, end);
         buffer.unsafe_to_break(Some(start), Some(end));
+
+        // A standalone ZWJ can become part of a preceding consonant syllable.
+        if buffer.info.get(start)?.indic_category() == category::OT_ZWJ {
+            unsafe_to_concat_before(plan, buffer, start)?;
+        }
         start = end;
         end = buffer.next_syllable(start);
     }
@@ -1869,6 +1890,9 @@ fn final_reordering_impl(
         } else if start != 0 {
             buffer.unsafe_to_break(Some(start - 1), Some(start + 1));
         }
+
+        // A different neighbor can change both 'init' and the break flag.
+        unsafe_to_concat_before(plan, buffer, start)?;
     }
 
     Some(())
