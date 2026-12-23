@@ -962,3 +962,39 @@ fn kern_format1_non_first_initial_state_applies() {
         "[gid1=0@-100,0+1014|gid2=1+1149]"
     );
 }
+
+/// A vowel or trailing jamo combines with a preceding <L> or <LV>, and a
+/// tone mark moves in front of a preceding syllable, so none of them can
+/// start a piece of text that is safe to concatenate.
+#[test]
+fn hangul_leading_edges_are_unsafe_to_concat() {
+    let shape = |text, direction| {
+        crate::shape(
+            "tests/fonts/in-house/AdobeBlank2.ttf",
+            text,
+            &format!(
+                "--script=Hang --direction={direction} --no-glyph-names --no-positions \
+                 --show-flags --unsafe-to-concat"
+            ),
+        )
+    };
+
+    for (text, expected) in [
+        // Alone, there is no preceding character to mark.
+        ("\u{1161}", "[1=0#2]"),
+        ("\u{11A8}", "[1=0#2]"),
+        ("\u{302E}", "[1=0#2|1=0#2]"),
+        // After a separator that could be removed.
+        ("\u{1100} \u{1161}", "[1=0|1=1|1=2#2]"),
+        ("\u{AC00} \u{11A8}", "[1=0|1=1|1=2#2]"),
+        // Text that starts with <L> or a syllable stays safe.
+        ("\u{1100}\u{1161}", "[1=0]"),
+        ("\u{AC00}\u{11A8}", "[1=0]"),
+        ("\u{AC00} \u{AC01}", "[1=0|1=1|1=2]"),
+    ] {
+        assert_eq!(shape(text, "ltr"), expected, "{text:?}");
+    }
+
+    // In a reversed run the preceding glyph carries the boundary.
+    assert_eq!(shape("\u{11A8} \u{AC00}", "rtl"), "[1=2|1=1#2|1=0]");
+}
