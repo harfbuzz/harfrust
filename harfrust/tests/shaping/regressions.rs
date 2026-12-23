@@ -536,6 +536,38 @@ fn dotted_circle_insertion_stops_when_the_buffer_is_full() {
     assert_eq!(buffer.glyph_infos()[1].glyph_id, 3);
 }
 
+// Syllable serials run from 1 to 15 and then start over, so two broken syllables
+// 15 apart carry the same syllable byte. Each needs its own dotted circle.
+#[test]
+fn dotted_circle_is_inserted_again_after_syllable_serials_wrap() {
+    // cmap: one format 12 subtable mapping U+002E, U+093E and U+25CC.
+    let mut cmap = vec![0, 0, 0, 1, 0, 3, 0, 10, 0, 0, 0, 12];
+    cmap.extend([0, 12, 0, 0, 0, 0, 0, 52, 0, 0, 0, 0, 0, 0, 0, 3]);
+    for (ch, glyph) in [(0x002Eu32, 1u32), (0x093E, 2), (0x25CC, 3)] {
+        cmap.extend(ch.to_be_bytes());
+        cmap.extend(ch.to_be_bytes());
+        cmap.extend(glyph.to_be_bytes());
+    }
+    let data = sfnt(&[(b"cmap", cmap), (b"maxp", vec![0, 0, 0x50, 0, 0, 4])]);
+    let font = Font::new(data, 0).expect("failed to parse test font");
+    let instance = font.instance_builder().build();
+    let shaping_font = ShaperFont::new(&instance);
+
+    for full_stops in 1..=30 {
+        let text = format!("\u{093E}{}\u{093E}", ".".repeat(full_stops));
+        let mut buffer = Buffer::new();
+        buffer.push_str(&text);
+        buffer.guess_segment_properties();
+        shape(&shaping_font, &mut buffer, ShapeOptions::new()).unwrap();
+
+        let glyphs: Vec<u32> = buffer.glyph_infos().iter().map(|i| i.glyph_id).collect();
+        let mut expected = vec![3, 2];
+        expected.extend(std::iter::repeat_n(1, full_stops));
+        expected.extend([3, 2]);
+        assert_eq!(glyphs, expected, "{full_stops} full stops");
+    }
+}
+
 // Native CoreText reference positions were measured on macOS 15.8.2 and 26.6.2.
 // Unlike Apple's written pop/reset rules, CoreText retains eight circular
 // history slots, initially referring to the first glyph, and ignores Reset.

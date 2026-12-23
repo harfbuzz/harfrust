@@ -91,6 +91,9 @@ pub fn insert_dotted_circles(
 
             buffer.output_info(ginfo);
         } else {
+            // Serials wrap around, so a later broken syllable can have the
+            // same byte as an earlier one. Neighbouring syllables never do.
+            last_syllable = syllable;
             buffer.next_glyph();
         }
     }
