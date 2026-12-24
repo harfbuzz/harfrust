@@ -815,6 +815,13 @@ fn ensure_native_direction(buffer: &mut Buffer) {
     if (dir.is_horizontal() && dir != hor && hor != Direction::Invalid)
         || (dir.is_vertical() && dir != Direction::TopToBottom)
     {
+        // A mark that starts the text will follow the next grapheme, and can
+        // change how that is normalized.
+        if buffer.len != 0 && buffer.info[0].is_unicode_mark() {
+            let end = buffer.group_end(0, grapheme_group);
+            buffer.unsafe_to_break(Some(0), Some(end + 1));
+        }
+
         reverse_graphemes(buffer);
         buffer.direction = buffer.direction.reverse();
         buffer.swap_context();
