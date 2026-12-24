@@ -63258,6 +63258,54 @@ fn unsafe_to_concat_032() {
 }
 
 #[test]
+fn unsafe_to_concat_033() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/7e14e7883ed152baa158b80e207b66114c823a8b.ttf",
+            "\u{1161}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot --script=hang",
+        ),
+        "[0=0+1000#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_034() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/7e14e7883ed152baa158b80e207b66114c823a8b.ttf",
+            "\u{11A8}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot --script=hang",
+        ),
+        "[0=0+1000#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_035() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/7e14e7883ed152baa158b80e207b66114c823a8b.ttf",
+            "\u{1100}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot --script=hang",
+        ),
+        "[0=0+1000]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_036() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/7e14e7883ed152baa158b80e207b66114c823a8b.ttf",
+            "\u{AC00}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot --script=hang",
+        ),
+        "[0=0+1000]"
+    );
+}
+
+#[test]
 fn use_generic_bases_001() {
     assert_eq!(
         shape(
