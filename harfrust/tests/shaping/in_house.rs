@@ -54017,6 +54017,30 @@ fn hebrew_diacritics_057() {
 }
 
 #[test]
+fn hebrew_diacritics_058() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/7ec2453d9811630384897502b2c7bf4db42f3574.ttf",
+            "\u{05D9}\u{05B7}",
+            "--font-funcs=ot --no-glyph-names",
+        ),
+        "[1=0@500,-62+0|2=0+1000]"
+    );
+}
+
+#[test]
+fn hebrew_diacritics_059() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/7ec2453d9811630384897502b2c7bf4db42f3574.ttf",
+            "\u{05F2}\u{05B7}",
+            "--font-funcs=ot --no-glyph-names",
+        ),
+        "[4=0+1000]"
+    );
+}
+
+#[test]
 fn hyphens_001() {
     assert_eq!(
         shape(
