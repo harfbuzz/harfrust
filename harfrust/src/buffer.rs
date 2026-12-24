@@ -1,4 +1,4 @@
-use super::ot::layout::MAX_SYLLABLE_LENGTH;
+use super::ot::layout::{MAX_CONTEXT_LENGTH, MAX_SYLLABLE_LENGTH};
 use super::Mask;
 use crate::set_digest::SetDigest;
 use crate::unicode::{CharExt, Codepoint};
@@ -1861,6 +1861,121 @@ impl Buffer {
         self.merge_clusters_impl(start, end);
     }
 
+    /// Glyphs `start..end` are about to move to `cluster`.  If clusters are out
+    /// of order, some glyphs of the clusters they leave, which are up to
+    /// `max_cluster`, can be staying behind nearby.  Pass the glyph flags on to
+    /// those.
+    #[cold]
+    #[inline(never)]
+    fn pass_cluster_flags(
+        &mut self,
+        from_out_buffer: bool,
+        mut start: usize,
+        mut end: usize,
+        cluster: u32,
+        max_cluster: u32,
+    ) -> Option<()> {
+        // Index the out-buffer and the rest of the buffer as one.
+        let (in_start, out_count) = if self.have_output {
+            (self.idx, self.out_len)
+        } else {
+            (0, 0)
+        };
+        let count = out_count + (self.len - in_start);
+        if !from_out_buffer {
+            if start < in_start {
+                return Some(());
+            }
+            start = start - in_start + out_count;
+            end = end - in_start + out_count;
+        }
+
+        fn at(buffer: &Buffer, in_start: usize, out_count: usize, i: usize) -> Option<&GlyphInfo> {
+            if i < out_count {
+                buffer.out_info().get(i)
+            } else {
+                buffer.info.get(in_start + (i - out_count))
+            }
+        }
+        let cluster_at =
+            |buffer: &Buffer, i: usize| at(buffer, in_start, out_count, i).map(|info| info.cluster);
+
+        // The caller moves all of the clusters at the edges.
+        let edge = cluster_at(self, start)?;
+        if edge != cluster {
+            while start != 0 && cluster_at(self, start - 1)? == edge {
+                start -= 1;
+            }
+        }
+        let edge = cluster_at(self, end - 1)?;
+        if edge != cluster {
+            while end < count && cluster_at(self, end)? == edge {
+                end += 1;
+            }
+        }
+
+        let range = cluster..=max_cluster;
+        let before = start != 0 && range.contains(&cluster_at(self, start - 1)?);
+        let after = end < count && range.contains(&cluster_at(self, end)?);
+        if !before && !after {
+            return Some(());
+        }
+
+        let mut flags = 0;
+        for i in start..end {
+            let info = at(self, in_start, out_count, i)?;
+            if info.cluster != cluster {
+                flags |= info.mask;
+            }
+        }
+        if flags & GlyphFlags::DEFINED_BITS == 0 {
+            return Some(());
+        }
+
+        // Returns whether to look further.
+        let pass = |buffer: &mut Buffer, i: usize| -> Option<bool> {
+            let old_cluster = cluster_at(buffer, i)?;
+            if !range.contains(&old_cluster) {
+                return Some(false);
+            }
+            if old_cluster == cluster {
+                return Some(true);
+            }
+            buffer.max_ops -= (end - start) as i32;
+            if buffer.max_ops < 0 {
+                buffer.successful = false;
+                return Some(false);
+            }
+            let mut mask = 0;
+            for j in start..end {
+                let info = at(buffer, in_start, out_count, j)?;
+                if info.cluster == old_cluster {
+                    mask |= info.mask & GlyphFlags::DEFINED_BITS;
+                }
+            }
+            let info = if i < out_count {
+                buffer.out_info_mut().get_mut(i)?
+            } else {
+                buffer.info.get_mut(in_start + (i - out_count))?
+            };
+            info.mask |= mask;
+            Some(true)
+        };
+
+        // Don't look too far, as `cluster` itself can be long.
+        for i in (start.saturating_sub(MAX_CONTEXT_LENGTH)..start).rev() {
+            if !pass(self, i)? {
+                break;
+            }
+        }
+        for i in end..min(count, end + MAX_CONTEXT_LENGTH) {
+            if !pass(self, i)? {
+                break;
+            }
+        }
+        Some(())
+    }
+
     fn merge_clusters_impl(&mut self, start: usize, end: usize) {
         self.max_ops -= (end - start) as i32;
         if self.max_ops < 0 {
@@ -1875,12 +1990,13 @@ impl Buffer {
 
     fn try_merge_clusters(&mut self, mut start: usize, mut end: usize) -> Option<()> {
         let cluster_at = |infos: &[GlyphInfo], i: usize| infos.get(i).map(|info| info.cluster);
-        let cluster = self
+        let (cluster, max_cluster) = self
             .info
             .get(start..end)?
             .iter()
-            .map(|info| info.cluster)
-            .min()?;
+            .fold((u32::MAX, 0), |(lo, hi), info| {
+                (lo.min(info.cluster), hi.max(info.cluster))
+            });
         let (charged_start, charged_end) = (start, end);
 
         // Extend end
@@ -1897,6 +2013,22 @@ impl Buffer {
                 && cluster_at(&self.info, start - 1)? == cluster_at(&self.info, start)?
             {
                 start -= 1;
+            }
+        }
+
+        if cluster != max_cluster {
+            let range = cluster..=max_cluster;
+            let before = if self.idx < start {
+                cluster_at(&self.info, start - 1)
+            } else if self.out_len != 0 {
+                cluster_at(self.out_info(), self.out_len - 1)
+            } else {
+                None
+            };
+            if (end < self.len && range.contains(&cluster_at(&self.info, end)?))
+                || before.is_some_and(|c| range.contains(&c))
+            {
+                self.pass_cluster_flags(false, start, end, cluster, max_cluster)?;
             }
         }
 
@@ -1982,12 +2114,13 @@ impl Buffer {
 
     fn try_merge_out_clusters(&mut self, mut start: usize, mut end: usize) -> Option<()> {
         let cluster_at = |infos: &[GlyphInfo], i: usize| infos.get(i).map(|info| info.cluster);
-        let cluster = self
+        let (cluster, max_cluster) = self
             .out_info()
             .get(start..end)?
             .iter()
-            .map(|info| info.cluster)
-            .min()?;
+            .fold((u32::MAX, 0), |(lo, hi), info| {
+                (lo.min(info.cluster), hi.max(info.cluster))
+            });
 
         // The caller only paid for start..end; glyphs the extension below
         // rewrites are charged here.
@@ -2010,6 +2143,22 @@ impl Buffer {
             {
                 end += 1;
                 extended += 1;
+            }
+        }
+
+        if cluster != max_cluster {
+            let range = cluster..=max_cluster;
+            let after = if end < self.out_len {
+                cluster_at(self.out_info(), end)
+            } else if self.idx < self.len {
+                cluster_at(&self.info, self.idx)
+            } else {
+                None
+            };
+            if (start != 0 && range.contains(&cluster_at(self.out_info(), start - 1)?))
+                || after.is_some_and(|c| range.contains(&c))
+            {
+                self.pass_cluster_flags(true, start, end, cluster, max_cluster)?;
             }
         }
 
@@ -2076,10 +2225,16 @@ impl Buffer {
             out_len => Some(self.out_info().get(out_len - 1)?.cluster),
         };
 
-        if (self.idx + 1 < self.len && next_cluster == Some(cluster))
-            || prev_cluster == Some(cluster)
-        {
-            // Cluster survives; do nothing.
+        let flags = mask & GlyphFlags::DEFINED_BITS;
+        if self.idx + 1 < self.len && next_cluster == Some(cluster) {
+            // Cluster survives; keep its flags.
+            self.info.get_mut(self.idx + 1)?.mask |= flags;
+            return Some(());
+        }
+        if prev_cluster == Some(cluster) {
+            // Cluster survives; keep its flags.
+            let last = self.out_len - 1;
+            self.out_info_mut().get_mut(last)?.mask |= flags;
             return Some(());
         }
 
@@ -2125,16 +2280,25 @@ impl Buffer {
                 // Same logic as delete_glyph(), but for in-place removal
 
                 let GlyphInfo { cluster, mask, .. } = info;
-                if self
-                    .info
-                    .get(i + 1)
-                    .is_some_and(|next| i + 1 < self.len && next.cluster == cluster)
-                {
-                    // Cluster survives; do nothing.
-                    continue;
+                let flags = mask & GlyphFlags::DEFINED_BITS;
+                if i + 1 < self.len {
+                    if let Some(next) = self.info.get_mut(i + 1) {
+                        if next.cluster == cluster {
+                            // Cluster survives; keep its flags.
+                            next.mask |= flags;
+                            continue;
+                        }
+                    }
                 }
 
                 if j != 0 {
+                    if let Some(prev) = self.info.get_mut(j - 1) {
+                        if prev.cluster == cluster {
+                            // Cluster survives; keep its flags.
+                            prev.mask |= flags;
+                        }
+                    }
+
                     // Merge cluster backward.
                     let old_cluster = self.info.get(j - 1).map_or(cluster, |info| info.cluster);
                     if cluster < old_cluster && self.max_ops >= 0 {
