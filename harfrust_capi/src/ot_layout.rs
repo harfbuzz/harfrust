@@ -97,7 +97,6 @@ pub unsafe extern "C" fn hr_ot_layout_table_select_script(
     // SAFETY: `face` is `NULL`, or live by this function's contract.
     let face = unsafe { object::or_empty(face.cast_const()) };
     let list = script_list(face, table_tag);
-    let records = list.as_ref().map_or(&[][..], |list| list.script_records());
     let requested = if script_tags.is_null() {
         &[][..]
     } else {
@@ -119,10 +118,9 @@ pub unsafe extern "C" fn hr_ot_layout_table_select_script(
         .map(|tag| (*tag, true))
         .chain(fallbacks.into_iter().map(|tag| (tag, false)))
         .find_map(|(tag, requested)| {
-            records
-                .binary_search_by_key(&tag_to_rust(tag), |record| record.script_tag())
-                .ok()
-                .map(|index| (index as c_uint, tag, requested))
+            list.as_ref()?
+                .index_for_tag(tag_to_rust(tag))
+                .map(|index| (c_uint::from(index), tag, requested))
         });
     let (index, tag, requested) = selected.unwrap_or((HR_OT_LAYOUT_NO_SCRIPT_INDEX, 0, false));
     // SAFETY: `script_index` is `NULL` or writable by this function's contract.

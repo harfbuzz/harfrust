@@ -5,6 +5,7 @@
 
 use super::coverage::{ClassDef, Coverage};
 use super::{glyph_class_cached, read_uint, Offsets, SubtableDigests, Uints};
+use crate::bsearch::bsearch_by;
 use crate::budget::{Budget, Exhausted};
 use crate::buffer::{Buffer, GlyphPosition, HB_BUFFER_SCRATCH_FLAG_HAS_GPOS_ATTACHMENT};
 use crate::hint::{Likely, LikelyOk};
@@ -458,30 +459,16 @@ impl<'a> PairPos1<'a> {
         let width = usize::from(self.width);
         let format1_len = self.format1.record_byte_len();
         let record_len = width + format1_len + self.format2.record_byte_len();
-        if bytes.len() < width {
-            return None;
-        }
+        let count = read_uint(bytes.get(..width)?, 0, width) as usize;
+        let records = bytes.get(width..width + count * record_len)?;
         let second = second.to_u32();
-        let (mut lo, mut hi) = (0, read_uint(bytes, 0, width) as usize);
-        while lo < hi {
-            // The bounds are at most 24-bit, so the plain midpoint can't
-            // overflow. Rounding down from the last record in the range, as
-            // HarfBuzz does, finds the same record if a glyph is listed twice.
-            let mid = (lo + hi - 1) / 2;
-            let offset = width + mid * record_len;
-            if offset + width > bytes.len() {
-                return None;
-            }
-            let glyph = read_uint(bytes, offset, width);
-            if glyph < second {
-                lo = mid + 1;
-            } else if glyph > second {
-                hi = mid;
-            } else {
-                let value1 = ValueRecord::new(data, offset + width, self.format1);
-                let value2 = ValueRecord::new(data, offset + width + format1_len, self.format2);
-                return apply_pair(ctx, second_index, buf_idx, &value1, &value2);
-            }
+        if let Some(found) = bsearch_by(count, |i| {
+            read_uint(records, i * record_len, width).cmp(&second)
+        }) {
+            let offset = width + found * record_len + width;
+            let value1 = ValueRecord::new(data, offset, self.format1);
+            let value2 = ValueRecord::new(data, offset + format1_len, self.format2);
+            return apply_pair(ctx, second_index, buf_idx, &value1, &value2);
         }
         // The same hazard the digest reports, found the long way.
         ctx.buffer
@@ -820,21 +807,9 @@ impl<'a> PairKern1<'a> {
         let count = data.read_at::<u16>(0).likely_ok()? as usize;
         let records: &[BigEndian<u32>] = data.read_array(2..2 + count * 4).ok()?;
         let second = second.to_u32();
-        // Not the standard binary search, which can find another record than
-        // HarfBuzz if a glyph is listed twice.
-        let (mut lo, mut hi) = (0, records.len());
-        while lo < hi {
-            // See `PairPos1::apply`.
-            let mid = (lo + hi - 1) / 2;
-            let record = records[mid].get();
-            let glyph = record >> 16;
-            if glyph < second {
-                lo = mid + 1;
-            } else if glyph > second {
-                hi = mid;
-            } else {
-                return apply_kerning(ctx, second_index, buf_idx, record as u16 as i16);
-            }
+        if let Some(found) = bsearch_by(records.len(), |i| (records[i].get() >> 16).cmp(&second)) {
+            let value = records[found].get() as u16 as i16;
+            return apply_kerning(ctx, second_index, buf_idx, value);
         }
         // The same hazard the digest reports, found the long way.
         ctx.buffer

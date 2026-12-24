@@ -217,6 +217,48 @@ fn pair_pos_format1_repeated_second_glyph_matches_harfbuzz() {
     assert_eq!(shape("AxBxCxDxExFxGxHx"), "[9@1,0+490|25+500|10@1,0+490|25+500|11@1,0+480|25+500|12@1,0+480|25+500|13@1,0+470|25+500|14@1,0+470|25+500|15@1,0+460|25+500|16@1,0+460|25+500]");
 }
 
+/// Like the above, for coverage tables that list a glyph again and class tables
+/// that put it in several ranges.
+/// In the test font, the n-th glyph of `a` to `h` is covered n times by glyph,
+/// and of `A` to `H` n times by range, each time with another substitute. The
+/// n-th digit is kerned by a class table with n ranges for `x`, the i-th of
+/// which kerns by -10i.
+/// The expected entries are the ones HarfBuzz finds.
+#[test]
+fn repeated_coverage_and_class_glyphs_match_harfbuzz() {
+    let shape = |text| {
+        crate::shape(
+            "tests/fonts/layout-duplicates.ttf",
+            text,
+            "--no-glyph-names --no-clusters",
+        )
+    };
+    assert_eq!(
+        shape("abcdefgh"),
+        "[17+500|17+500|18+500|18+500|19+500|19+500|20+500|20+500]"
+    );
+    assert_eq!(
+        shape("ABCDEFGH"),
+        "[17+500|17+500|18+500|18+500|19+500|19+500|20+500|20+500]"
+    );
+    assert_eq!(shape("1x2x3x4x5x6x7x8x"), "[25+490|33+500|26+490|33+500|27+480|33+500|28+480|33+500|29+470|33+500|30+470|33+500|31+460|33+500|32+460|33+500]");
+}
+
+/// If feature variations substitute a feature repeatedly, the first record
+/// applies, as in HarfBuzz, which reads them in order.
+/// In the test font, the records substitute `b`, `c` and `d` for `a`.
+#[test]
+fn repeated_feature_substitution_matches_harfbuzz() {
+    assert_eq!(
+        crate::shape(
+            "tests/fonts/feature-variation-duplicates.ttf",
+            "a",
+            "--no-glyph-names --no-clusters",
+        ),
+        "[2+500]"
+    );
+}
+
 /// A ligature set that cannot possibly match reports an unsafe-to-concat
 /// hazard, whichever path reaches that conclusion.
 ///
