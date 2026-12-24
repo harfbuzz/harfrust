@@ -198,9 +198,12 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
         if glyph == DELETED_GLYPH {
             self.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_AAT_HAS_DELETED;
             self.buffer.prev_mut()?.set_aat_deleted();
-        } else if self.has_glyph_classes {
-            let glyph_props = self.layout.ot.glyph_props(glyph.into());
-            self.buffer.prev_mut()?.set_glyph_props(glyph_props);
+        } else {
+            self.buffer.prev_mut()?.clear_aat_deleted();
+            if self.has_glyph_classes {
+                let glyph_props = self.layout.ot.glyph_props(glyph.into());
+                self.buffer.prev_mut()?.set_glyph_props(glyph_props);
+            }
         }
         Some(())
     }
@@ -209,6 +212,8 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
         if glyph == DELETED_GLYPH {
             self.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_AAT_HAS_DELETED;
             self.buffer.cur_mut(0)?.set_aat_deleted();
+        } else {
+            self.buffer.cur_mut(0)?.clear_aat_deleted();
         }
 
         self.buffer.digest.add(glyph);
@@ -242,6 +247,8 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
         if glyph == DELETED_GLYPH {
             self.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_AAT_HAS_DELETED;
             info.set_aat_deleted();
+        } else {
+            info.clear_aat_deleted();
         }
         self.buffer.digest.add(glyph);
         if self.using_buffer_glyph_set {

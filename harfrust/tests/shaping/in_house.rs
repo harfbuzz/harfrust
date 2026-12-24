@@ -3170,6 +3170,42 @@ fn aat_morx_036() {
 }
 
 #[test]
+fn aat_morx_037() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/0198f634f641eb094141400dd6d251804e767997.ttf",
+            "\u{0061}\u{0062}\u{0063}",
+            "--no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+510|4=1+540|3=2+530|5=2+550]"
+    );
+}
+
+#[test]
+fn aat_morx_038() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/0198f634f641eb094141400dd6d251804e767997.ttf",
+            "\u{0061}\u{0067}",
+            "--no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+510|6=1+560|7=1+570|5=1+550]"
+    );
+}
+
+#[test]
+fn aat_morx_039() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/aac3b5d7e1bda6d7aca7ac30d54a2d05218ca68a.ttf",
+            "\u{0061}\u{0062}\u{0063}",
+            "--no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+510|4=1+540|3=2+530]"
+    );
+}
+
+#[test]
 fn aat_trak_001() {
     assert_eq!(
         shape(

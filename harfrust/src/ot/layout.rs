@@ -738,6 +738,17 @@ impl GlyphInfo {
         );
     }
 
+    /// For a visible glyph copied from, or replacing, a deleted one. The
+    /// original category is lost; use that of an ordinary letter.
+    #[inline]
+    pub(crate) fn clear_aat_deleted(&mut self) {
+        if self.is_aat_deleted() {
+            let continuation = self.unicode_props() & UnicodeProps::CONTINUATION.bits();
+            self.set_unicode_props(continuation);
+            self.set_general_category(GeneralCategory::OTHER_LETTER);
+        }
+    }
+
     //   /* lig_props: aka lig_id / lig_comp
     //    *
     //    * When a ligature is formed:
