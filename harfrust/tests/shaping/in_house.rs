@@ -2745,7 +2745,7 @@ fn aat_kerx_186() {
             "\u{0078}\u{0062}",
             "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
         ),
-        "[2=0@325,600+150#2|1=1@0,600+615#3]"
+        "[2=0@325,600+150#2|1=1+615#3]"
     );
 }
 
@@ -2758,6 +2758,42 @@ fn aat_kerx_187() {
             "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
         ),
         "[3=0+600#2|3=1+600#3|1=2+615#2|1=3+615#3]"
+    );
+}
+
+#[test]
+fn aat_kerx_188() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1bfb8aab9b49ef30e8deae3db271ca3dbc6208a1.ttf",
+            "\u{0078}\u{0062}\u{0062}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[2=0@325,600+150#2|1=1+615#3|1=2@0,100+615#3]"
+    );
+}
+
+#[test]
+fn aat_kerx_189() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1bfb8aab9b49ef30e8deae3db271ca3dbc6208a1.ttf",
+            "\u{0062}\u{0062}\u{0078}\u{0062}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+615#2|1=1@0,100+615#3|2=2@325,700+150#3|1=3@0,100+615#3]"
+    );
+}
+
+#[test]
+fn aat_kerx_190() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1bfb8aab9b49ef30e8deae3db271ca3dbc6208a1.ttf",
+            "\u{0078}\u{0078}\u{0062}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[2=0@475,600+150#2|2=1@325,600+150#3|1=2+615#3]"
     );
 }
 
