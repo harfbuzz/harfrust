@@ -3326,6 +3326,18 @@ fn aat_trak_017() {
 }
 
 #[test]
+fn aat_trak_020() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b7a54931e76f67612381d6d9610717b157a7a243.ttf",
+            "\u{0E01}\u{0E33}",
+            "--no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+620|5=0+0|2=0+620]"
+    );
+}
+
+#[test]
 fn anchor_variations_002() {
     assert_eq!(
         shape(
