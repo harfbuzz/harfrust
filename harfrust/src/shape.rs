@@ -720,10 +720,6 @@ fn form_clusters(buffer: &mut Buffer) {
 /// The native direction of a run can depend on it having a letter, or a number
 /// with no letter.  Flag the breaks that would leave a piece without the
 /// character that decided it, if the piece would then get another direction.
-///
-/// Joining two runs can change the direction as well.  That is not flagged
-/// unsafe-to-concat; it takes joining a number to text that is not one, in a
-/// right-to-left script marked left-to-right.
 fn flag_native_direction(buffer: &mut Buffer, by_letter: bool /* Otherwise, by number. */) {
     let mut found_decider = false;
     let mut start = 0;
@@ -802,6 +798,9 @@ fn ensure_native_direction(buffer: &mut Buffer) {
         }
         if (found_number || found_ri) && !found_letter {
             hor = Direction::LeftToRight;
+
+            // Joining this to other text can change the direction of either.
+            buffer.unsafe_to_concat(None, None);
         }
 
         if found_letter || found_number || found_ri {

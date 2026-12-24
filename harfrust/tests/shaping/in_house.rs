@@ -6437,7 +6437,7 @@ fn digits_006() {
             "\u{0663}\u{0891}",
             "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
         ),
-        "[three-ar=0+449|piastre-ar.head=1@-484,0+0#3|piastre-ar.repeat=1@160,0+0#3|piastre-ar.tail=1@294,0+0#3]"
+        "[three-ar=0+449#2|piastre-ar.head=1@-484,0+0#3|piastre-ar.repeat=1@160,0+0#3|piastre-ar.tail=1@294,0+0#3]"
     );
 }
 
@@ -6449,7 +6449,7 @@ fn digits_007() {
             "\u{0891}\u{0663}",
             "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
         ),
-        "[piastre-ar.head=0@-259,0+0|piastre-ar.repeat=0@385,0+0|piastre-ar.tail=0@519,0+0|three-ar=1+449#3]"
+        "[piastre-ar.head=0@-259,0+0#2|piastre-ar.repeat=0@385,0+0#2|piastre-ar.tail=0@519,0+0#2|three-ar=1+449#3]"
     );
 }
 
@@ -6461,7 +6461,7 @@ fn digits_008() {
             "\u{0663}\u{002E}\u{0891}",
             "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
         ),
-        "[three-ar=0+449|.notdef=1+646#3|piastre-ar.head=2@-484,0+0#3|piastre-ar.repeat=2@160,0+0#3|piastre-ar.tail=2@294,0+0#3]"
+        "[three-ar=0+449#2|.notdef=1+646#3|piastre-ar.head=2@-484,0+0#3|piastre-ar.repeat=2@160,0+0#3|piastre-ar.tail=2@294,0+0#3]"
     );
 }
 
@@ -6473,7 +6473,7 @@ fn digits_009() {
             "\u{0663}\u{0891}\u{0663}",
             "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
         ),
-        "[three-ar=0+449|piastre-ar.head=1@-259,0+0#3|piastre-ar.repeat=1@385,0+0#3|piastre-ar.tail=1@519,0+0#3|three-ar=2+449#3]"
+        "[three-ar=0+449#2|piastre-ar.head=1@-259,0+0#3|piastre-ar.repeat=1@385,0+0#3|piastre-ar.tail=1@519,0+0#3|three-ar=2+449#3]"
     );
 }
 
@@ -6509,7 +6509,7 @@ fn digits_012() {
             "\u{0663}\u{0663}\u{0663}",
             "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
         ),
-        "[three-ar=0+449|three-ar=1+449|three-ar=2+449]"
+        "[three-ar=0+449#2|three-ar=1+449#2|three-ar=2+449#2]"
     );
 }
 
