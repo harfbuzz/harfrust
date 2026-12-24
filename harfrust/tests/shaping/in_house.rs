@@ -5671,6 +5671,42 @@ fn cluster_014() {
 }
 
 #[test]
+fn cluster_015() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
+            "\u{05BC}\u{FB2A}",
+            "--script=latn --direction=rtl --show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=1+500#3|3=1+0#3|2=0+0#2]"
+    );
+}
+
+#[test]
+fn cluster_016() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
+            "\u{05BC}\u{FB2A}\u{FB2A}",
+            "--script=latn --direction=rtl --show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[4=2+500|1=1+500#3|3=1+0#3|2=0+0#2]"
+    );
+}
+
+#[test]
+fn cluster_017() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/70378f918c2748079028be3fa2ee6b1aa73488ff.ttf",
+            "\u{FB2A}\u{05BC}",
+            "--script=latn --direction=rtl --show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+500|3=0+0|2=0+0]"
+    );
+}
+
+#[test]
 fn collections_002() {
     assert_eq!(
         shape(
