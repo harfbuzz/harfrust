@@ -112,6 +112,71 @@ pub(crate) fn record_syllable_cut(buffer: &mut Buffer, start: usize, end: usize)
     }
 }
 
+// Mark the internal cluster boundary before a syllable in shaping order.
+// In a reversed run the preceding glyph carries this boundary in input order.
+pub(crate) fn unsafe_to_concat_before(
+    plan: &ShapePlan,
+    buffer: &mut Buffer,
+    start: usize,
+) -> Option<()> {
+    if start == 0 || buffer.info.get(start - 1)?.cluster == buffer.info.get(start)?.cluster {
+        return Some(());
+    }
+
+    let i = if plan.direction == buffer.direction {
+        start
+    } else {
+        start - 1
+    };
+    buffer.unsafe_to_concat(Some(i), Some(i + 1));
+    Some(())
+}
+
+// Next to other text, a syllable that ends in one of the `open_end`
+// categories can take in what follows it, and one that starts with one of
+// `open_start` can become part of what precedes it. Flag the boundaries of
+// such syllables. Characters of the `skipped` category at the end are looked
+// through.
+pub(crate) fn flag_open_syllables(
+    plan: &ShapePlan,
+    buffer: &mut Buffer,
+    open_end: &[u8],
+    open_start: &[u8],
+    skipped: Option<u8>,
+) -> Option<()> {
+    if !buffer.flags.contains(BufferFlags::PRODUCE_UNSAFE_TO_CONCAT) {
+        return Some(());
+    }
+
+    let mut last_start = 0;
+    let mut start = 0;
+    while start < buffer.len {
+        let end = buffer.next_syllable(start);
+        let category = |i: usize| Some(buffer.info.get(i)?.ot_shaper_var_u8_category());
+        let mut open = open_start.contains(&category(start)?);
+        if start == 0 {
+            // Text before the buffer. There is no position for text after it.
+            if open && plan.direction == buffer.direction {
+                buffer.unsafe_to_concat(Some(0), Some(1));
+            }
+        } else {
+            if !open {
+                let mut i = start - 1;
+                while i > last_start && Some(category(i)?) == skipped {
+                    i -= 1;
+                }
+                open = open_end.contains(&category(i)?);
+            }
+            if open {
+                unsafe_to_concat_before(plan, buffer, start)?;
+            }
+        }
+        last_start = start;
+        start = end;
+    }
+    Some(())
+}
+
 // Record cuts in `syllable()`, which substituted glyphs inherit, so walks
 // before and after substitutions see the same pieces. Give every piece but
 // the last a serial different from its neighbours, leaving other syllables
