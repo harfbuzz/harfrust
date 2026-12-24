@@ -6,19 +6,39 @@ on:
     tags: ["*.*.*"]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   build:
     runs-on: ${{ matrix.os }}
-    strategy:
+    # Keep debug assertions, but skip generating and caching debug symbols.
+    env: &native-env
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    strategy: &native-strategy
       matrix:
         os: [ubuntu-latest, macos-15]
         rust: [stable]
     steps:
     - name: Checkout
       uses: actions/checkout@v6
+
+    # Cargo.lock is untracked. Include the resolved Fontations revision and
+    # crate versions in the cache key even when no manifest has changed.
+    - &resolve-dependencies
+      name: Resolve dependencies
+      run: cargo generate-lockfile
+
+    - &cache-dependencies
+      name: Cache Cargo dependencies
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
 
     - name: Build without std
       run: cargo build --no-default-features --features=libm
@@ -31,15 +51,6 @@ jobs:
 
     - name: MSRV Build (Rust 1.86)
       run: cargo +1.86 build
-
-    - name: Run tests
-      run: cargo test --verbose
-
-    - name: Run tests with icu4x
-      run: cargo test --verbose --features icu
-
-    - name: Run tests with wasm
-      run: cargo test --verbose --features wasm
 
     - name: Build core C API without subsetting
       run: cargo build -p harfrust_capi --no-default-features --target-dir target/capi-default
@@ -137,6 +148,24 @@ jobs:
     - name: Clippy without tracing
       run: cargo clippy -p harfrust_capi --all-targets -- -D warnings
 
+  test:
+    runs-on: ${{ matrix.os }}
+    env: *native-env
+    strategy: *native-strategy
+    steps:
+    - uses: actions/checkout@v6
+    - *resolve-dependencies
+    - *cache-dependencies
+
+    - name: Run tests
+      run: cargo test --verbose
+
+    - name: Run tests with icu4x
+      run: cargo test --verbose --features icu
+
+    - name: Run tests with wasm
+      run: cargo test --verbose --features wasm
+
   check-no-std:
     name: cargo check no std (${{ matrix.features }})
     runs-on: ubuntu-latest
@@ -152,6 +181,13 @@ jobs:
           toolchain: 1.86
           # Use a target without `std` to make sure we don't link to `std`
           target: thumbv7em-none-eabihf
+
+      - *resolve-dependencies
+      # The wasm build includes all dependencies of the other two builds.
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.features == 'libm,wasm' }}
 
       - name: cargo build harfrust
         run: cargo build -p harfrust --target thumbv7em-none-eabihf --no-default-features --features=${{ matrix.features }}
@@ -202,10 +238,27 @@ jobs:
         run: |
           rustup toolchain install "$MIRI_NIGHTLY" --profile minimal --component miri --component rust-src
           rustup override set "$MIRI_NIGHTLY"
-          cargo miri setup
 
-      # One process, which Miri ends at the first error it finds. The tests
-      # it cannot run, or would take too long over, are marked
-      # `#[cfg_attr(miri, ignore)]` where they are defined.
+      - *resolve-dependencies
+      # All three modes build the same dependencies and sysroot.
+      - name: Cache Cargo dependencies and Miri sysroot
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-directories: ~/.cache/miri
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.name == 'Stacked Borrows' }}
+
+      - run: cargo miri setup
+
+      # Each interpreter uses one CPU. Batch tests to spread the full suite
+      # across the runner without paying startup costs for every test.
+      # The many-seeds run already parallelizes across seeds.
       - name: Run the C API tests under Miri
-        run: cargo miri test -p harfrust_capi --features subset,paint --lib ${{ matrix.tests }}
+        shell: bash
+        run: |
+          suite=(cargo miri test -p harfrust_capi --features subset,paint --lib)
+          if [[ -n "${{ matrix.tests }}" ]]; then
+            "${suite[@]}" "${{ matrix.tests }}"
+          else
+            "${suite[@]}" -- --list | sed -n 's/: test$//p' |
+              xargs -n 32 -P 4 "${suite[@]}" -- --exact
+          fi
