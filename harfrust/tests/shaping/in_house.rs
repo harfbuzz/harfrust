@@ -54829,6 +54829,30 @@ fn indic_syllable_016() {
 }
 
 #[test]
+fn indic_syllable_017() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/7247179d976f16397db695da71fdc40342722bd9.ttf",
+            "\u{0915}\u{0915}",
+            "--features=dlig --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+600|1=1+600]"
+    );
+}
+
+#[test]
+fn indic_syllable_018() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/7247179d976f16397db695da71fdc40342722bd9.ttf",
+            "\u{0915}\u{0915}",
+            "--features=ss01,ss02,ss03,ss04,ss05,ss06,ss07,ss08,ss09 --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+600|1=1+600]"
+    );
+}
+
+#[test]
 fn indic_unicode18_001() {
     assert_eq!(
         shape(
