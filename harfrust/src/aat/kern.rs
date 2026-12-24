@@ -249,7 +249,7 @@ fn machine_kern<F>(
         let pos = &mut iter.buffer.pos;
         if kern != 0 {
             apply_pair_kerning(pos, i, j, kern, horizontal, cross_stream, scale);
-            if cross_stream {
+            if cross_stream && kern != CROSS_STREAM_RESET {
                 iter.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_HAS_GPOS_ATTACHMENT;
             }
 
@@ -260,6 +260,9 @@ fn machine_kern<F>(
     }
     buffer_message!(iter.buffer, font, "end kern");
 }
+
+/// A cross-stream kerning value that ends the shift instead of adding to it.
+pub(super) const CROSS_STREAM_RESET: i32 = -0x8000;
 
 /// Applies a pair kerning value, splitting it across the two glyphs unless
 /// it is cross-stream, in which case only the second glyph moves.
@@ -272,7 +275,7 @@ pub(super) fn apply_pair_kerning(
     cross_stream: bool,
     scale: Scale,
 ) -> Option<()> {
-    if cross_stream && kern == -0x8000 {
+    if cross_stream && kern == CROSS_STREAM_RESET {
         let second = pos.get_mut(j)?;
         second.set_attach_type(0);
         second.set_attach_chain(0);

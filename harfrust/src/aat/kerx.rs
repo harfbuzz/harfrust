@@ -4,7 +4,7 @@ use crate::aat::common::{
     set_heap_bytes, AatApplyContext, ClassCache, SafeToBreakAccel, SafeToBreakSubtable,
     TypedCollectGlyphs, START_OF_TEXT,
 };
-use crate::aat::kern::apply_pair_kerning;
+use crate::aat::kern::{apply_pair_kerning, CROSS_STREAM_RESET};
 use crate::set_digest::SetDigest;
 use crate::U32Set;
 use crate::{
@@ -325,7 +325,7 @@ fn apply_simple_kerning<T: SimpleKerning>(c: &mut AatApplyContext, subtable: &Su
         let pos = &mut iter.buffer.pos;
         if kern != 0 {
             apply_pair_kerning(pos, i, j, kern, horizontal, cross_stream, scale);
-            if cross_stream {
+            if cross_stream && kern != CROSS_STREAM_RESET {
                 iter.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_HAS_GPOS_ATTACHMENT;
             }
 
