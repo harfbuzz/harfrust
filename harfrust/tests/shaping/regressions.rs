@@ -199,6 +199,24 @@ fn pair_pos_format1_zero_record_is_unsafe_to_concat() {
     );
 }
 
+/// A pair set should list each second glyph once. If one is listed again, the
+/// order of the binary search decides which of its records applies.
+/// In the test font, `a` to `h` list `x` one to eight times, the n-th time with
+/// an advance of -10n, as kerning; `A` to `H` do the same with a placement.
+/// The expected records are the ones HarfBuzz finds.
+#[test]
+fn pair_pos_format1_repeated_second_glyph_matches_harfbuzz() {
+    let shape = |text| {
+        crate::shape(
+            "tests/fonts/pairpos1-duplicates.ttf",
+            text,
+            "--no-glyph-names --no-clusters",
+        )
+    };
+    assert_eq!(shape("axbxcxdxexfxgxhx"), "[1+490|25+500|2+490|25+500|3+480|25+500|4+480|25+500|5+470|25+500|6+470|25+500|7+460|25+500|8+460|25+500]");
+    assert_eq!(shape("AxBxCxDxExFxGxHx"), "[9@1,0+490|25+500|10@1,0+490|25+500|11@1,0+480|25+500|12@1,0+480|25+500|13@1,0+470|25+500|14@1,0+470|25+500|15@1,0+460|25+500|16@1,0+460|25+500]");
+}
+
 /// A ligature set that cannot possibly match reports an unsafe-to-concat
 /// hazard, whichever path reaches that conclusion.
 ///
