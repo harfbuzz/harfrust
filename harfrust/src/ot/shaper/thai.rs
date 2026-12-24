@@ -407,10 +407,15 @@ fn preprocess_text(plan: &ShapePlan, font: &ShaperFont<'_, '_>, buffer: &mut Buf
 
         // Is SARA AM. Decompose and reorder.
         buffer.output_glyph(nikhahit_from_sara_am(u));
-        if let Some(&info) = buffer.out_info().get(buffer.out_len - 1) {
-            let mut info = info;
-            info.set_continuation(&mut buffer.scratch_flags);
+        let mut scratch_flags = buffer.scratch_flags;
+        if let Some(info) = buffer
+            .out_len
+            .checked_sub(1)
+            .and_then(|i| buffer.out_info_mut().get_mut(i))
+        {
+            info.set_continuation(&mut scratch_flags);
         }
+        buffer.scratch_flags = scratch_flags;
         buffer.replace_glyph(sara_aa_from_sara_am(u));
 
         let end = buffer.out_len;
@@ -420,6 +425,9 @@ fn preprocess_text(plan: &ShapePlan, font: &ShaperFont<'_, '_>, buffer: &mut Buf
         // previous cluster.
         if start != 0 {
             buffer.merge_out_grapheme_clusters(start - 1, end);
+        } else {
+            // Nikhahit would move back over marks at the end of preceding text.
+            buffer.unsafe_to_concat_from_outbuffer(Some(0), Some(buffer.idx));
         }
     }
 
