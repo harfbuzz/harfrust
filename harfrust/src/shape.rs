@@ -179,6 +179,7 @@ impl OtShapeContext<'_, '_, '_> {
         form_clusters(self.buffer);
 
         ensure_native_direction(self.buffer);
+        flag_leading_mark(self.buffer);
 
         if let Some(func) = self.plan.ot_shaper.preprocess_text {
             if buffer_message!(self.buffer, self.font, "start preprocess-text") {
@@ -714,6 +715,19 @@ fn form_clusters(buffer: &mut Buffer) {
         foreach_grapheme!(buffer, start, end, {
             buffer.merge_grapheme_clusters(start, end);
         });
+    }
+}
+
+/// Text before the buffer can have the base for a mark that has nothing but
+/// default ignorables before it.  This is in the direction we shape in.
+fn flag_leading_mark(buffer: &mut Buffer) {
+    let infos = &buffer.info[..buffer.len];
+    let start = infos
+        .iter()
+        .take_while(|info| info.is_default_ignorable())
+        .count();
+    if start != 0 && infos.get(start).is_some_and(|info| info.is_unicode_mark()) {
+        buffer.unsafe_to_concat(Some(0), Some(start + 1));
     }
 }
 
