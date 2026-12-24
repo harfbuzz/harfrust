@@ -584,7 +584,6 @@ impl<'a> ChainContext3<'a> {
     }
 
     pub fn apply(&self, ctx: &mut ApplyContext, _index: u32) -> Option<()> {
-        let mut end_index = ctx.buffer.idx;
         let mut match_end = 0;
         let input_matches = match_input(
             ctx,
@@ -604,9 +603,8 @@ impl<'a> ChainContext3<'a> {
             apply_lookup(ctx, self.inputs.len(), match_end, self.records);
             return Some(());
         }
-        if input_matches {
-            end_index = match_end;
-        }
+        // If the input failed to match, this is how far it looked.
+        let mut end_index = match_end;
         if !(input_matches
             && match_lookahead(
                 ctx,
@@ -822,7 +820,6 @@ impl<'a, const W: usize> ParsedRule<'a, W> {
         if !ctx.buffer.successful {
             return None;
         }
-        let mut end_index = ctx.buffer.idx;
         let mut match_end = 0;
         if !match_input(
             ctx,
@@ -831,10 +828,8 @@ impl<'a, const W: usize> ParsedRule<'a, W> {
             &mut match_end,
             None,
         )? {
-            if self.chained {
-                ctx.buffer
-                    .unsafe_to_concat(Some(ctx.buffer.idx), Some(end_index));
-            }
+            ctx.buffer
+                .unsafe_to_concat(Some(ctx.buffer.idx), Some(match_end));
             return None;
         }
         if !self.chained {
@@ -843,7 +838,7 @@ impl<'a, const W: usize> ParsedRule<'a, W> {
             apply_lookup(ctx, self.input.len(), match_end, self.records);
             return Some(());
         }
-        end_index = match_end;
+        let mut end_index = match_end;
         if !match_lookahead(
             ctx,
             self.lookahead.iter(),
