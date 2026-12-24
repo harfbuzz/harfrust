@@ -592,7 +592,12 @@ fn state_machine_transition(
 
     if entry.has_offset() && driver.depth != 0 {
         let mut value_offset = entry.value_offset();
-        let Ok(mut value) = subtable.read_value::<i16>(value_offset as usize) else {
+        // As in HarfBuzz, skip the action unless there is a value for every stacked glyph.
+        let last_value_offset = value_offset as usize + 2 * (driver.depth - 1);
+        let (Ok(mut value), Ok(_)) = (
+            subtable.read_value::<i16>(value_offset as usize),
+            subtable.read_value::<i16>(last_value_offset),
+        ) else {
             driver.depth = 0;
             return;
         };

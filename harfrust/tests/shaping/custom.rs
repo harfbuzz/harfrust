@@ -39,6 +39,18 @@ fn bugs_003() {
 }
 
 #[test]
+fn bugs_004() {
+    assert_eq!(
+        shape(
+            "tests/fonts/rb_custom/kern-format1-short-values.ttf",
+            "\u{0061}\u{0061}\u{0062}",
+            "",
+        ),
+        "[a=0+600|a=1+600|b=2+600]"
+    );
+}
+
+#[test]
 fn colr_001() {
     assert_eq!(
         shape(
