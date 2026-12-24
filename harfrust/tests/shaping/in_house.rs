@@ -3161,7 +3161,7 @@ fn aat_morx_035() {
 fn aat_morx_036() {
     assert_eq!(
         shape(
-            "tests/fonts/in-house/34efd67265fe0faed7ab082c9887193f6225bd44.ttf",
+            "tests/fonts/in-house/2030f4b556c428958dd6f87b9fca302b5c62bd99.ttf",
             "\u{0061}\u{0062}\u{0063}",
             "--no-glyph-names --font-funcs=ot",
         ),
@@ -3173,11 +3173,11 @@ fn aat_morx_036() {
 fn aat_morx_037() {
     assert_eq!(
         shape(
-            "tests/fonts/in-house/0198f634f641eb094141400dd6d251804e767997.ttf",
-            "\u{0061}\u{0062}\u{0063}",
+            "tests/fonts/in-house/1896851bd09e7b4532e63ac260b3f6a60ce954cf.ttf",
+            "\u{0061}\u{0063}",
             "--no-glyph-names --font-funcs=ot",
         ),
-        "[1=0+510|4=1+540|3=2+530|5=2+550]"
+        "[1=0+510|3=1+530]"
     );
 }
 
@@ -3185,23 +3185,11 @@ fn aat_morx_037() {
 fn aat_morx_038() {
     assert_eq!(
         shape(
-            "tests/fonts/in-house/0198f634f641eb094141400dd6d251804e767997.ttf",
-            "\u{0061}\u{0067}",
-            "--no-glyph-names --font-funcs=ot",
-        ),
-        "[1=0+510|6=1+560|7=1+570|5=1+550]"
-    );
-}
-
-#[test]
-fn aat_morx_039() {
-    assert_eq!(
-        shape(
-            "tests/fonts/in-house/aac3b5d7e1bda6d7aca7ac30d54a2d05218ca68a.ttf",
+            "tests/fonts/in-house/0db5c3f94da23df493f995e814776de1d114a192.ttf",
             "\u{0061}\u{0062}\u{0063}",
             "--no-glyph-names --font-funcs=ot",
         ),
-        "[1=0+510|4=1+540|3=2+530]"
+        "[1=0+510|3=2+530]"
     );
 }
 
