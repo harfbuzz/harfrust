@@ -1298,6 +1298,11 @@ impl InsertionCtx<'_> {
             }
 
             let start = entry.payload.current_insert_index();
+            // At the end of text there is no current glyph, and we append the new
+            // glyphs whether asked to insert before or after. CoreText does
+            // neither: in our tests it rejected the subtable as invalid and
+            // inserted nothing for "after", and put the glyph at the start of the
+            // text for "before". We don't try to match that.
             let before = flags & Self::CURRENT_INSERT_BEFORE != 0;
             let end = ac.buffer.out_len;
 
