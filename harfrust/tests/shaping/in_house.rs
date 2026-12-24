@@ -53298,6 +53298,30 @@ fn hangul_jamo_024() {
 }
 
 #[test]
+fn hangul_jamo_025() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/a53a0cec5cfac404bf7c80197ef00aada39388ed.ttf",
+            "\u{11A8}\u{0020}\u{AC00}",
+            "--font-funcs=ot --no-glyph-names --show-flags --unsafe-to-concat --script=hang --direction=rtl",
+        ),
+        "[5=2+1000|1=1+1000#2|4=0+1000]"
+    );
+}
+
+#[test]
+fn hangul_jamo_026() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/a53a0cec5cfac404bf7c80197ef00aada39388ed.ttf",
+            "\u{302E}\u{0020}\u{AC00}",
+            "--font-funcs=ot --no-glyph-names --show-flags --unsafe-to-concat --script=hang --direction=rtl",
+        ),
+        "[5=2+1000|1=1+1000#3|7=0@-500,0+0#2|8=0+1000#2]"
+    );
+}
+
+#[test]
 fn hebrew_diacritics_001() {
     assert_eq!(
         shape(

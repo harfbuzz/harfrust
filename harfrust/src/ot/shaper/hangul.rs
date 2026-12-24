@@ -111,8 +111,18 @@ fn is_zero_width_char(font: &ShaperFont<'_, '_>, c: Codepoint) -> bool {
     }
 }
 
+// Mark the boundary before the current character unsafe to concat.
+// In a reversed run the preceding glyph, if any, carries it in input order.
+fn unsafe_to_concat_before(plan: &ShapePlan, buffer: &mut Buffer) {
+    if plan.direction == buffer.direction || buffer.out_len == 0 {
+        buffer.unsafe_to_concat(Some(buffer.idx), Some(buffer.idx + 1));
+    } else {
+        buffer.unsafe_to_concat_from_outbuffer(Some(buffer.out_len - 1), Some(buffer.idx));
+    }
+}
+
 fn preprocess_text_hangul(
-    _: &ShapePlan,
+    plan: &ShapePlan,
     font: &ShaperFont<'_, '_>,
     buffer: &mut Buffer,
 ) -> Option<()> {
@@ -198,7 +208,7 @@ fn preprocess_text_hangul(
             } else {
                 // No valid syllable as base for tone mark; try to insert dotted circle.
                 // It would move before a syllable at the end of other preceding text.
-                buffer.unsafe_to_concat(Some(buffer.idx), Some(buffer.idx + 1));
+                unsafe_to_concat_before(plan, buffer);
                 if !buffer
                     .flags
                     .contains(BufferFlags::DO_NOT_INSERT_DOTTED_CIRCLE)
@@ -374,7 +384,7 @@ fn preprocess_text_hangul(
             end = start + 1;
         } else if is_v(u) || is_t(u) {
             // Would join a syllable at the end of other preceding text.
-            buffer.unsafe_to_concat(Some(buffer.idx), Some(buffer.idx + 1));
+            unsafe_to_concat_before(plan, buffer);
         }
 
         // Didn't find a recognizable syllable, so we leave end <= start;
