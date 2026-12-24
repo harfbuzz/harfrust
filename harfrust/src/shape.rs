@@ -717,6 +717,44 @@ fn form_clusters(buffer: &mut Buffer) {
     }
 }
 
+/// The native direction of a run can depend on it having a letter, or a number
+/// with no letter.  Flag the breaks that would leave a piece without the
+/// character that decided it, if the piece would then get another direction.
+fn flag_native_direction(buffer: &mut Buffer, by_letter: bool /* Otherwise, by number. */) {
+    let mut found_decider = false;
+    let mut start = 0;
+    let mut end = 0;
+    for i in 0..buffer.len {
+        let info = &buffer.info[i];
+        let gc = info.general_category();
+        let letter = gc.is_letter();
+        let number =
+            gc == GeneralCategory::DECIMAL_NUMBER || matches!(info.glyph_id, 0x1F1E6..=0x1F1FF);
+
+        if if by_letter { letter } else { number } {
+            // Characters before the first decider go with it; others go with
+            // the decider before them.
+            if found_decider {
+                buffer.unsafe_to_break(Some(start), Some(end));
+            } else if start < end {
+                buffer.unsafe_to_break(Some(start), Some(i + 1));
+            }
+
+            found_decider = true;
+            start = i;
+            end = i + 1;
+        } else if !by_letter || number {
+            if start == end {
+                start = i;
+            }
+            end = i + 1;
+        }
+    }
+    if found_decider {
+        buffer.unsafe_to_break(Some(start), Some(end));
+    }
+}
+
 fn ensure_native_direction(buffer: &mut Buffer) {
     let dir = buffer.direction;
     // Like HarfBuzz, use LTR when no script was detected; only explicitly
@@ -760,6 +798,13 @@ fn ensure_native_direction(buffer: &mut Buffer) {
         }
         if (found_number || found_ri) && !found_letter {
             hor = Direction::LeftToRight;
+
+            // Joining this to other text can change the direction of either.
+            buffer.unsafe_to_concat(None, None);
+        }
+
+        if found_letter || found_number || found_ri {
+            flag_native_direction(buffer, found_letter);
         }
     }
 

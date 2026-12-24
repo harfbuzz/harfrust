@@ -6430,6 +6430,90 @@ fn digits_005() {
 }
 
 #[test]
+fn digits_006() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/507637795ce4f2975593da54d12b46f76c7cc4cc.ttf",
+            "\u{0663}\u{0891}",
+            "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
+        ),
+        "[three-ar=0+449#2|piastre-ar.head=1@-484,0+0#3|piastre-ar.repeat=1@160,0+0#3|piastre-ar.tail=1@294,0+0#3]"
+    );
+}
+
+#[test]
+fn digits_007() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/507637795ce4f2975593da54d12b46f76c7cc4cc.ttf",
+            "\u{0891}\u{0663}",
+            "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
+        ),
+        "[piastre-ar.head=0@-259,0+0#2|piastre-ar.repeat=0@385,0+0#2|piastre-ar.tail=0@519,0+0#2|three-ar=1+449#3]"
+    );
+}
+
+#[test]
+fn digits_008() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/507637795ce4f2975593da54d12b46f76c7cc4cc.ttf",
+            "\u{0663}\u{002E}\u{0891}",
+            "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
+        ),
+        "[three-ar=0+449#2|.notdef=1+646#3|piastre-ar.head=2@-484,0+0#3|piastre-ar.repeat=2@160,0+0#3|piastre-ar.tail=2@294,0+0#3]"
+    );
+}
+
+#[test]
+fn digits_009() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/507637795ce4f2975593da54d12b46f76c7cc4cc.ttf",
+            "\u{0663}\u{0891}\u{0663}",
+            "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
+        ),
+        "[three-ar=0+449#2|piastre-ar.head=1@-259,0+0#3|piastre-ar.repeat=1@385,0+0#3|piastre-ar.tail=1@519,0+0#3|three-ar=2+449#3]"
+    );
+}
+
+#[test]
+fn digits_010() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/507637795ce4f2975593da54d12b46f76c7cc4cc.ttf",
+            "\u{0663}\u{0891}\u{0628}",
+            "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
+        ),
+        "[three-ar=0+449|piastre-ar.tail=1@-709,0+0#3|piastre-ar.repeat=1@-519,0+0#3|piastre-ar.head=1@-385,0+0#3|.notdef=2+646#3]"
+    );
+}
+
+#[test]
+fn digits_011() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/507637795ce4f2975593da54d12b46f76c7cc4cc.ttf",
+            "\u{0628}\u{0020}\u{0663}\u{0891}",
+            "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
+        ),
+        "[.notdef=0+646#2|.notdef=1+646#3|three-ar=2+449#3|piastre-ar.tail=3@-709,0+0#3|piastre-ar.repeat=3@-519,0+0#3|piastre-ar.head=3@-385,0+0#3]"
+    );
+}
+
+#[test]
+fn digits_012() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/507637795ce4f2975593da54d12b46f76c7cc4cc.ttf",
+            "\u{0663}\u{0663}\u{0663}",
+            "--direction=ltr --script=arab --show-flags --unsafe-to-concat --font-funcs=ot",
+        ),
+        "[three-ar=0+449#2|three-ar=1+449#2|three-ar=2+449#2]"
+    );
+}
+
+#[test]
 fn emoji_clusters_001() {
     assert_eq!(
         shape(
