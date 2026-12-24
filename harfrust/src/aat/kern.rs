@@ -380,6 +380,7 @@ impl CollectGlyphs for aat::ClassSubtable<'_> {
 
 fn collect_initial_glyphs(machine: &aat::StateTable, glyphs: &mut U32Set, num_glyphs: u32) {
     let mut classes = U32Set::default();
+    let mut other_classes = U32Set::default();
 
     let class_table = machine.header.class_table().ok();
     let Some(class_table) = class_table else {
@@ -393,6 +394,7 @@ fn collect_initial_glyphs(machine: &aat::StateTable, glyphs: &mut U32Set, num_gl
                 && !entry.is_action_initiable()
                 && !entry.is_actionable()
             {
+                other_classes.insert(i as u32);
                 continue;
             }
             classes.insert(i as u32);
@@ -402,6 +404,13 @@ fn collect_initial_glyphs(machine: &aat::StateTable, glyphs: &mut U32Set, num_gl
     // And glyphs in those classes.
 
     let filter = |class: u8| classes.contains(class as u32);
+
+    if filter(aat::class::OUT_OF_BOUNDS) {
+        crate::aat::common::collect_out_of_bounds_glyphs(glyphs, num_glyphs, |others| {
+            let filter = |class: u8| other_classes.contains(class as u32);
+            class_table.collect_glyphs_filtered(others, num_glyphs, filter);
+        });
+    }
 
     if filter(aat::class::DELETED_GLYPH) {
         glyphs.insert(DELETED_GLYPH);

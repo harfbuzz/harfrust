@@ -614,6 +614,23 @@ pub(crate) fn class_set_filter(classes: &U32Set) -> impl Fn(u16) -> bool + '_ {
     |class| classes.contains(u32::from(class))
 }
 
+/// Adds the glyphs that a class table puts in the out-of-bounds class. The
+/// table does not list these, so take all glyphs but those that
+/// `collect_others` finds in other classes.
+pub(crate) fn collect_out_of_bounds_glyphs(
+    glyphs: &mut U32Set,
+    num_glyphs: u32,
+    collect_others: impl FnOnce(&mut U32Set),
+) {
+    if num_glyphs == 0 {
+        return;
+    }
+    let mut others = U32Set::default();
+    collect_others(&mut others);
+    glyphs.insert_range(0..=num_glyphs - 1);
+    glyphs.subtract(&others);
+}
+
 pub trait TypedCollectGlyphs<T: LookupValue> {
     /// Add all indices into `set`.
     fn collect_glyphs(&self, set: &mut U32Set, num_glyphs: u32) {

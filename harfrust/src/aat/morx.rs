@@ -513,6 +513,7 @@ where
     Ctx: DriverContext<T>,
 {
     let mut classes = U32Set::default();
+    let mut other_classes = U32Set::default();
 
     // Classes are u16 values, so columns past 0x10000 are unreachable.
     for i in 0..machine.n_classes(data) {
@@ -521,6 +522,7 @@ where
                 && !Ctx::is_action_initiable(&entry)
                 && !Ctx::is_actionable(&entry)
             {
+                other_classes.insert(i as u32);
                 continue;
             }
             classes.insert(i as u32);
@@ -530,6 +532,13 @@ where
     // And glyphs in those classes.
 
     let filter = crate::aat::common::class_set_filter(&classes);
+
+    if filter(aat::class::OUT_OF_BOUNDS as u16) {
+        crate::aat::common::collect_out_of_bounds_glyphs(glyphs, num_glyphs, |others| {
+            let filter = crate::aat::common::class_set_filter(&other_classes);
+            machine.collect_glyphs_filtered(others, num_glyphs, filter);
+        });
+    }
 
     if filter(aat::class::DELETED_GLYPH as u16) {
         glyphs.insert(DELETED_GLYPH);
