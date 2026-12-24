@@ -382,6 +382,7 @@ fn collect_initial_glyphs<T>(
     aat::StateEntry<T>: KerxStateEntryExt,
 {
     let mut classes = U32Set::default();
+    let mut other_classes = U32Set::default();
 
     let class_table = &machine.class_table;
     // Classes are u16 values, so columns past 0x10000 are unreachable.
@@ -391,6 +392,7 @@ fn collect_initial_glyphs<T>(
                 && !entry.is_action_initiable()
                 && !entry.is_actionable()
             {
+                other_classes.insert(i as u32);
                 continue;
             }
             classes.insert(i as u32);
@@ -400,6 +402,13 @@ fn collect_initial_glyphs<T>(
     // And glyphs in those classes.
 
     let filter = crate::aat::common::class_set_filter(&classes);
+
+    if filter(aat::class::OUT_OF_BOUNDS as u16) {
+        crate::aat::common::collect_out_of_bounds_glyphs(glyphs, num_glyphs, |others| {
+            let filter = crate::aat::common::class_set_filter(&other_classes);
+            class_table.collect_glyphs_filtered(others, num_glyphs, filter);
+        });
+    }
 
     if filter(aat::class::DELETED_GLYPH as u16) {
         glyphs.insert(DELETED_GLYPH);
