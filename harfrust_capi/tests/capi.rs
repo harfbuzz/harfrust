@@ -6636,6 +6636,39 @@ fn unicode_collection_steps_over_overlapping_format13_groups() {
 }
 
 #[test]
+fn unicode_collection_converts_mac_roman() {
+    // A format 0 subtable for (1, 0), the only one in the font.
+    let mut cmap = vec![0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 12, 0, 0, 1, 6, 0, 0];
+    let mut glyphs = [0; 256];
+    glyphs[0x41] = 1;
+    glyphs[0x8E] = 2; // U+00E9
+    glyphs[0xF6] = 3; // U+02C6
+    cmap.extend(glyphs);
+    let data = sfnt(&[(b"cmap", cmap), (b"maxp", maxp(4, false))]);
+    unsafe {
+        let blob = blob_over(&data);
+        let face = hr_face_create(blob, 0);
+        let font = hr_font_create(face);
+        let set = hr_set_create();
+        hr_face_collect_unicodes(face, set);
+        assert_eq!(hr_set_get_population(set), 3);
+        for (codepoint, expected) in [(0x41, 1), (0xE9, 2), (0x2C6, 3)] {
+            assert_ne!(hr_set_has(set, codepoint), 0, "U+{codepoint:04X}");
+            let mut glyph = 0;
+            assert_ne!(
+                hr_font_get_nominal_glyph(font, codepoint, &raw mut glyph),
+                0
+            );
+            assert_eq!(glyph, expected);
+        }
+        hr_set_destroy(set);
+        hr_font_destroy(font);
+        hr_face_destroy(face);
+        hr_blob_destroy(blob);
+    }
+}
+
+#[test]
 fn unicode_collection_inserts_format12_groups_as_ranges() {
     // Glyph zero, the glyph count, overlap, disorder and U+10FFFF all trim a
     // group, as they do when the subtable is iterated.
