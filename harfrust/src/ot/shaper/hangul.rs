@@ -172,6 +172,11 @@ fn preprocess_text_hangul(
     // - <LV,T> we should compose if the whole thing can be composed, otherwise we should
     //   decompose.
 
+    // A V or T at the start would join a syllable at the end of preceding text.
+    if buffer.len != 0 && (is_v(buffer.info[0].glyph_id) || is_t(buffer.info[0].glyph_id)) {
+        buffer.unsafe_to_concat(Some(0), Some(1));
+    }
+
     buffer.clear_output();
     // Extent of most recently seen syllable; valid only if start < end
     let mut start = 0;

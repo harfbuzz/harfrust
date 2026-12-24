@@ -2040,6 +2040,27 @@ impl Buffer {
     }
 
     /// Merge clusters for deleting current glyph, and skip it.
+    /// Merge the cluster of `info[i]`, about to be deleted, into the next one.
+    /// If the result starts where the deleted one did, it takes its flags.
+    fn merge_deleted_cluster_forward(&mut self, i: usize) {
+        let (Some(&info), Some(&next)) = (self.info.get(i), self.info.get(i + 1)) else {
+            self.index_failed();
+            return;
+        };
+        let mask = info.mask & GlyphFlags::DEFINED_BITS;
+
+        self.merge_clusters(i, i + 2);
+
+        if info.cluster < next.cluster && mask != 0 {
+            for next in self.info.get_mut(i + 1..self.len).unwrap_or_default() {
+                if next.cluster != info.cluster {
+                    break;
+                }
+                next.mask |= mask;
+            }
+        }
+    }
+
     pub(crate) fn delete_glyph(&mut self) {
         if self.merge_deleted_cluster().is_none() {
             self.index_failed();
@@ -2084,7 +2105,7 @@ impl Buffer {
 
         if self.idx + 1 < self.len {
             // Merge cluster forward.
-            self.merge_clusters(self.idx, self.idx + 2);
+            self.merge_deleted_cluster_forward(self.idx);
         }
         Some(())
     }
@@ -2133,7 +2154,7 @@ impl Buffer {
 
                 if i + 1 < self.len {
                     // Merge cluster forward.
-                    self.merge_clusters(i, i + 2);
+                    self.merge_deleted_cluster_forward(i);
                 }
 
                 continue;
