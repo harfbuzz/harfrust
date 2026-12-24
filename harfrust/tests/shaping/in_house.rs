@@ -2738,6 +2738,66 @@ fn aat_kerx_185() {
 }
 
 #[test]
+fn aat_kerx_186() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1bfb8aab9b49ef30e8deae3db271ca3dbc6208a1.ttf",
+            "\u{0078}\u{0062}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[2=0@325,600+150#2|1=1+615#3]"
+    );
+}
+
+#[test]
+fn aat_kerx_187() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/dd14c1342c7ad4f1aa83900d9b4094b3cee4ca42.ttf",
+            "\u{007A}\u{007A}\u{0062}\u{0062}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[3=0+600#2|3=1+600#3|1=2+615#2|1=3+615#3]"
+    );
+}
+
+#[test]
+fn aat_kerx_188() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1bfb8aab9b49ef30e8deae3db271ca3dbc6208a1.ttf",
+            "\u{0078}\u{0062}\u{0062}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[2=0@325,600+150#2|1=1+615#3|1=2@0,100+615#3]"
+    );
+}
+
+#[test]
+fn aat_kerx_189() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1bfb8aab9b49ef30e8deae3db271ca3dbc6208a1.ttf",
+            "\u{0062}\u{0062}\u{0078}\u{0062}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+615#2|1=1@0,100+615#3|2=2@325,700+150#3|1=3@0,100+615#3]"
+    );
+}
+
+#[test]
+fn aat_kerx_190() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1bfb8aab9b49ef30e8deae3db271ca3dbc6208a1.ttf",
+            "\u{0078}\u{0078}\u{0062}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[2=0@475,600+150#2|2=1@325,600+150#3|1=2+615#3]"
+    );
+}
+
+#[test]
 fn aat_morx_001() {
     assert_eq!(
         shape(
@@ -56217,6 +56277,18 @@ fn kern_format0_008() {
             "--font-funcs=ot --font-size=2000",
         ),
         "[b=0+1000|c=1+1000]"
+    );
+}
+
+#[test]
+fn kern_format0_009() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/88065020d8006ae5481d47e53606efe967940b79.ttf",
+            "\u{0062}\u{0062}\u{0063}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[2=0+500#2|2=1+500#2|3=2+500#3]"
     );
 }
 

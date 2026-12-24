@@ -4,7 +4,7 @@ use crate::aat::common::{
     set_heap_bytes, AatApplyContext, ClassCache, SafeToBreakAccel, SafeToBreakSubtable,
     TypedCollectGlyphs, START_OF_TEXT,
 };
-use crate::aat::kern::apply_pair_kerning;
+use crate::aat::kern::{apply_pair_kerning, CROSS_STREAM_RESET};
 use crate::set_digest::SetDigest;
 use crate::U32Set;
 use crate::{
@@ -325,7 +325,7 @@ fn apply_simple_kerning<T: SimpleKerning>(c: &mut AatApplyContext, subtable: &Su
         let pos = &mut iter.buffer.pos;
         if kern != 0 {
             apply_pair_kerning(pos, i, j, kern, horizontal, cross_stream, scale);
-            if cross_stream {
+            if cross_stream && kern != CROSS_STREAM_RESET {
                 iter.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_HAS_GPOS_ATTACHMENT;
             }
 
@@ -735,6 +735,58 @@ struct Driver4<'a> {
 }
 
 impl Driver4<'_> {
+    /// Takes the current glyph, about to be attached, out of the cross-stream
+    /// chain, such that the glyph that follows it in the chain gets its
+    /// cross-stream shift but not its attachment offset.
+    fn unchain_current(c: &mut AatApplyContext) -> Option<()> {
+        let buffer = &mut *c.buffer;
+        let len = buffer.len;
+        let current = *buffer.cur_pos_mut()?;
+        // Chains go to the previous glyph in forward runs, and to the next in
+        // backward ones.
+        let sign = if c.buffer_is_reversed { -1 } else { 1 };
+        let step = if buffer.direction.is_forward() {
+            sign
+        } else {
+            -sign
+        };
+        let mut i = buffer.idx.wrapping_add_signed(step);
+        // Attached glyphs are out of the chain already.
+        while i < len && buffer.pos.get(i)?.attach_type() == attach_type::MARK {
+            buffer.max_ops -= 1;
+            if buffer.max_ops < 0 {
+                buffer.successful = false;
+                return None;
+            }
+            i = i.wrapping_add_signed(step);
+        }
+        if i >= len {
+            return Some(());
+        }
+        let next = buffer.pos.get_mut(i)?;
+        if next.attach_type() != attach_type::CURSIVE
+            || i.wrapping_add_signed(isize::from(next.attach_chain()) * sign) != buffer.idx
+        {
+            return Some(());
+        }
+
+        let chain = if current.attach_type() == attach_type::CURSIVE && current.attach_chain() != 0
+        {
+            next.attach_chain()
+                .checked_add(current.attach_chain())
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        next.set_attach_chain(chain);
+        if buffer.direction.is_horizontal() {
+            next.y_offset = next.y_offset.saturating_add(current.y_offset);
+        } else {
+            next.x_offset = next.x_offset.saturating_add(current.x_offset);
+        }
+        Some(())
+    }
+
     #[inline(never)]
     fn perform_action(
         &mut self,
@@ -797,6 +849,9 @@ impl Driver4<'_> {
         };
 
         let base_offset = cross_offset(c.buffer, self.mark, c.buffer_is_reversed)?;
+        if c.buffer.cur_pos_mut()?.attach_type() != attach_type::MARK {
+            Self::unchain_current(c)?;
+        }
         let horizontal = c.buffer.direction.is_horizontal();
         let pos = c.buffer.cur_pos_mut()?;
         if let Some((x_offset, y_offset)) = offsets {
