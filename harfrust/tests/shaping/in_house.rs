@@ -6166,6 +6166,90 @@ fn context_matching_012() {
 }
 
 #[test]
+fn context_matching_013() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/929b728381d4773130ace95454b7670aefbda6fc.ttf",
+            "\u{0078}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+600#2]"
+    );
+}
+
+#[test]
+fn context_matching_014() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/929b728381d4773130ace95454b7670aefbda6fc.ttf",
+            "\u{0078}\u{0079}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+600#2|2=1+700#2]"
+    );
+}
+
+#[test]
+fn context_matching_015() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/0b133cfe212a8f76d860185437ca50dadef68da9.ttf",
+            "\u{0078}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+600#2]"
+    );
+}
+
+#[test]
+fn context_matching_016() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/0b133cfe212a8f76d860185437ca50dadef68da9.ttf",
+            "\u{0078}\u{0079}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+600#2|2=1+700#2]"
+    );
+}
+
+#[test]
+fn context_matching_017() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/5ccb9f807088fb41a1d38684fc90dd41d9924e15.ttf",
+            "\u{0078}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+600#2]"
+    );
+}
+
+#[test]
+fn context_matching_018() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/5ccb9f807088fb41a1d38684fc90dd41d9924e15.ttf",
+            "\u{0078}\u{0079}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+600#2|2=1+700#2]"
+    );
+}
+
+#[test]
+fn context_matching_019() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/152825a19abd4a3094a41c9e4b4de5e2577dd1df.ttf",
+            "\u{0020}\u{FEE4}",
+            "--direction=rtl --show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[32=1+716#2|1=0+37#2]"
+    );
+}
+
+#[test]
 fn cursive_positioning_001() {
     assert_eq!(
         shape(
