@@ -5707,6 +5707,42 @@ fn cluster_017() {
 }
 
 #[test]
+fn cluster_018() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1c2fb74c1b2aa173262734c1f616148f1648cfd6.ttf",
+            "\u{0995}\u{09CD}\u{09B0}\u{FE0E}",
+            "--script=beng --direction=ltr --show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[7=0+643|1=2+0#3]"
+    );
+}
+
+#[test]
+fn cluster_019() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1c2fb74c1b2aa173262734c1f616148f1648cfd6.ttf",
+            "\u{09CD}\u{200C}\u{09BF}\u{09CD}",
+            "--script=beng --direction=ltr --show-flags --unsafe-to-concat --remove-default-ignorables --no-glyph-names --font-funcs=ot",
+        ),
+        "[5=0+0#2|0=1+800#3|5=1+0#3]"
+    );
+}
+
+#[test]
+fn cluster_020() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1c2fb74c1b2aa173262734c1f616148f1648cfd6.ttf",
+            "\u{200D}\u{09BF}\u{0020}\u{09BF}",
+            "--script=beng --direction=rtl --show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=2+213#3|0=0+800#2|0=0+800#2|1=0+0#2]"
+    );
+}
+
+#[test]
 fn collections_002() {
     assert_eq!(
         shape(
