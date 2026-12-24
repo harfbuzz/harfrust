@@ -55165,6 +55165,18 @@ fn indic_syllable_018() {
 }
 
 #[test]
+fn indic_syllable_019() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/c71e87def19edfb37d2418001283b5ef2cf99aca.ttf",
+            "\u{093E}\u{002E}\u{002E}\u{002E}\u{002E}\u{002E}\u{002E}\u{002E}\u{002E}\u{002E}\u{002E}\u{002E}\u{002E}\u{002E}\u{002E}\u{093E}",
+            "--font-funcs=ot --no-glyph-names --script=deva",
+        ),
+        "[3=0+1000|2=0+1000|1=1+1000|1=2+1000|1=3+1000|1=4+1000|1=5+1000|1=6+1000|1=7+1000|1=8+1000|1=9+1000|1=10+1000|1=11+1000|1=12+1000|1=13+1000|1=14+1000|3=14+1000|2=14+1000]"
+    );
+}
+
+#[test]
 fn indic_unicode18_001() {
     assert_eq!(
         shape(

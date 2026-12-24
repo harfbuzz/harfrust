@@ -91,6 +91,8 @@ pub fn insert_dotted_circles(
 
             buffer.output_info(ginfo);
         } else {
+            // Serials repeat; remember every syllable, not just the broken ones.
+            last_syllable = syllable;
             buffer.next_glyph();
         }
     }
