@@ -1773,6 +1773,7 @@ fn final_reordering_impl(
                         {
                             // Ok, got it.
                             new_reph_pos -= 1;
+                            break;
                         }
                     }
                 }

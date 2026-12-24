@@ -54691,6 +54691,54 @@ fn indic_misc_002() {
 }
 
 #[test]
+fn indic_misc_003() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/9a5dface2e5a9804b6417668d61c659ef8e5ab01.ttf",
+            "\u{0CB0}\u{0CCD}\u{0C95}\u{0CCA}\u{0CCD}",
+            "--font-funcs=ot",
+        ),
+        "[kaknda=0+574|evowelsignknda=0+0|uuvowelsignknda=0+746|rephknda=0+567|viramaknda=0+313]"
+    );
+}
+
+#[test]
+fn indic_misc_004() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/9a5dface2e5a9804b6417668d61c659ef8e5ab01.ttf",
+            "\u{0CB0}\u{0CCD}\u{0C95}\u{0CCB}\u{0CCD}",
+            "--font-funcs=ot",
+        ),
+        "[kaknda=0+574|evowelsignknda=0+0|uuvowelsignknda=0+746|lengthmarkknda=0+408|rephknda=0+567|viramaknda=0+313]"
+    );
+}
+
+#[test]
+fn indic_misc_005() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/45146221d5e27ab8856078c0b95aa3c2c453b224.ttf",
+            "\u{0930}\u{094D}\u{0915}\u{0941}\u{0947}\u{094D}",
+            "--font-funcs=ot",
+        ),
+        "[uni0915=0+711|uni0941=0@-210,0+0|uni09470930094D=0@-293,0+0|uni094D=0@-292,40+0]"
+    );
+}
+
+#[test]
+fn indic_misc_006() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/45146221d5e27ab8856078c0b95aa3c2c453b224.ttf",
+            "\u{0930}\u{094D}\u{0915}\u{0941}\u{0947}\u{0947}\u{0947}\u{094D}",
+            "--font-funcs=ot",
+        ),
+        "[uni0915=0+711|uni0941=0@-210,0+0|uni0947=0@-303,0+0|uni0947=0@-303,0+0|uni09470930094D=0@-293,0+0|uni094D=0@-292,40+0]"
+    );
+}
+
+#[test]
 fn indic_old_spec_001() {
     assert_eq!(
         shape(
