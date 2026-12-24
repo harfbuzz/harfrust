@@ -189,7 +189,8 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
 
         // The new glyph starts as a copy of the current one, or of the previous
         // one at the end of text. Only the copy should change. The copy of a
-        // deleted glyph stays deleted; CoreText does not show it either.
+        // deleted glyph stays deleted. Within the text, CoreText does not show
+        // it either.
         let out_len = self.buffer.out_len;
         self.buffer.output_glyph(glyph);
         if self.buffer.out_len == out_len {
