@@ -425,6 +425,9 @@ fn preprocess_text(plan: &ShapePlan, font: &ShaperFont<'_, '_>, buffer: &mut Buf
         // previous cluster.
         if start != 0 {
             buffer.merge_out_grapheme_clusters(start - 1, end);
+        } else {
+            // Nikhahit would move back over marks at the end of preceding text.
+            buffer.unsafe_to_concat_from_outbuffer(Some(0), Some(buffer.idx));
         }
     }
 

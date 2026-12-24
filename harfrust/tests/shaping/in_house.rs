@@ -62856,7 +62856,7 @@ fn unsafe_to_concat_008() {
             "\u{200D}\u{0020}\u{0915}",
             "--show-flags --unsafe-to-concat --direction=rtl",
         ),
-        "[ka=2+600|space=1+500#2|space=0+0]"
+        "[ka=2+600|space=1+500#2|space=0+0#2]"
     );
 }
 
@@ -62930,6 +62930,198 @@ fn unsafe_to_concat_012() {
             "--no-glyph-names --no-clusters --no-positions --unsafe-to-concat",
         ),
         "[2|2|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|39|14|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|28|3|3]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_013() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/19ccffa3076dbc603e92265cf71be7ccefd14483.ttf",
+            "\u{0E01}\u{0E48}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+600|4=0+0]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_014() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/19ccffa3076dbc603e92265cf71be7ccefd14483.ttf",
+            "\u{0E33}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[5=0+0#2|2=0+600#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_015() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/19ccffa3076dbc603e92265cf71be7ccefd14483.ttf",
+            "\u{0EB3}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[0=0@-500,0+0#2|0=0+500#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_016() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/19ccffa3076dbc603e92265cf71be7ccefd14483.ttf",
+            "\u{0E48}\u{0E33}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[5=0+0#2|4=0+0#2|2=0+600#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_017() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/19ccffa3076dbc603e92265cf71be7ccefd14483.ttf",
+            "\u{0E01}\u{0E48}\u{0E33}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+600|5=0+0|4=0+0|2=0+600]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_018() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/19ccffa3076dbc603e92265cf71be7ccefd14483.ttf",
+            "\u{0E33}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --direction=rtl --font-funcs=ot",
+        ),
+        "[5=0+0#2|2=0+600#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_019() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b7a54931e76f67612381d6d9610717b157a7a243.ttf",
+            "\u{FF76}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --cluster-level=1 --font-funcs=ot",
+        ),
+        "[6=0+620]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_020() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b7a54931e76f67612381d6d9610717b157a7a243.ttf",
+            "\u{FF9E}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --cluster-level=1 --font-funcs=ot",
+        ),
+        "[7=0+620#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_021() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b7a54931e76f67612381d6d9610717b157a7a243.ttf",
+            "\u{FF9E}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[7=0+620#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_022() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b7a54931e76f67612381d6d9610717b157a7a243.ttf",
+            "\u{FF76}\u{FF9E}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --cluster-level=1 --font-funcs=ot",
+        ),
+        "[6=0+620|7=1+600#3]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_023() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b7a54931e76f67612381d6d9610717b157a7a243.ttf",
+            "\u{FF9E}\u{FF76}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --direction=rtl --font-funcs=ot",
+        ),
+        "[6=1+620|7=0+620#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_024() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/3105b51976b879032c66aa93a634b3b3672cd344.ttf",
+            "\u{064E}",
+            "--bot --show-flags --unsafe-to-concat",
+        ),
+        "[uni25CC=0+679#2|uni064E=0@-607,-210+0#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_025() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b7a54931e76f67612381d6d9610717b157a7a243.ttf",
+            "\u{1F1E6}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --cluster-level=1 --font-funcs=ot",
+        ),
+        "[0=0+520#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_026() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b7a54931e76f67612381d6d9610717b157a7a243.ttf",
+            "\u{1F1E6}\u{1F1E7}\u{1F1E8}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --cluster-level=1 --font-funcs=ot",
+        ),
+        "[0=0+520#2|0=1+500#3|0=2+520#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_027() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b7a54931e76f67612381d6d9610717b157a7a243.ttf",
+            "\u{1F1E6}\u{FF76}\u{1F1E6}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[0=0+520#2|6=1+620|0=2+520#2]"
+    );
+}
+
+#[test]
+fn unsafe_to_concat_028() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/b7a54931e76f67612381d6d9610717b157a7a243.ttf",
+            "\u{1F1E6}\u{FF76}\u{1F1E6}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --direction=rtl --font-funcs=ot",
+        ),
+        "[0=2+520#2|6=1+620|0=0+520#2]"
     );
 }
 
@@ -68626,7 +68818,7 @@ fn vowel_constraint_joiners_011() {
             "\u{200D}\u{0905}\u{093E}",
             "--font-funcs=ot --show-flags --unsafe-to-concat --safe-to-insert-tatweel",
         ),
-        "[space=0+0|a.deva=1+600|dottedcircle=1+500|aa.deva=1+250]"
+        "[space=0+0#2|a.deva=1+600|dottedcircle=1+500|aa.deva=1+250]"
     );
 }
 
@@ -68938,7 +69130,7 @@ fn vowel_constraint_joiners_037() {
             "\u{200D}\u{0905}\u{093E}",
             "--font-funcs=ot --show-flags --unsafe-to-concat --safe-to-insert-tatweel",
         ),
-        "[space=0+0|a.deva=1+600|dottedcircle=1+500|aa.deva=1@-250,0+0]"
+        "[space=0+0#2|a.deva=1+600|dottedcircle=1+500|aa.deva=1@-250,0+0]"
     );
 }
 

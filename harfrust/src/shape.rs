@@ -588,10 +588,14 @@ impl OtShapeContext<'_, '_, '_> {
                 && matches!(info.glyph_id, 0x1F3FB..=0x1F3FF)
             {
                 info.set_continuation(&mut buffer.scratch_flags);
-            } else if i != 0 && matches!(info.glyph_id, 0x1F1E6..=0x1F1FF) {
-                let prev = prior.last()?;
-                if matches!(prev.glyph_id, 0x1F1E6..=0x1F1FF) && !prev.is_continuation() {
+            } else if matches!(info.glyph_id, 0x1F1E6..=0x1F1FF) {
+                if prior.last().is_some_and(|prev| {
+                    matches!(prev.glyph_id, 0x1F1E6..=0x1F1FF) && !prev.is_continuation()
+                }) {
                     info.set_continuation(&mut buffer.scratch_flags);
+                } else {
+                    // An unpaired one before it would change the pairing.
+                    buffer.unsafe_to_concat(Some(i), Some(i + 1));
                 }
             } else if info.is_zwj() {
                 info.set_continuation(&mut buffer.scratch_flags);
@@ -625,6 +629,16 @@ impl OtShapeContext<'_, '_, '_> {
             }
 
             i += 1;
+        }
+
+        // Text before the buffer would take the first character into its last
+        // grapheme.  Later continuations are flagged when forming clusters.
+        if buffer
+            .info_slice_mut()
+            .first()
+            .is_some_and(|info| info.is_continuation())
+        {
+            buffer.unsafe_to_concat(Some(0), Some(1));
         }
         Some(())
     }
