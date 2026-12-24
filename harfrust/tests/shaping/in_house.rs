@@ -54197,6 +54197,54 @@ fn indic_init_011() {
 }
 
 #[test]
+fn indic_init_012() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/c7c17175758af3b6fd564d64fa75d32c194a7fa3.ttf",
+            "\u{09C7}\u{0995}\u{09C7}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[6=0+560#2|7=0+570#2|6=1+560#3|3=1+530#3]"
+    );
+}
+
+#[test]
+fn indic_init_013() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/c7c17175758af3b6fd564d64fa75d32c194a7fa3.ttf",
+            "\u{002D}\u{09C7}\u{0995}\u{09C7}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[6=0+560#2|2=0+520#2|6=2+560#3|3=2+530#3]"
+    );
+}
+
+#[test]
+fn indic_init_014() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/c7c17175758af3b6fd564d64fa75d32c194a7fa3.ttf",
+            "\u{002D}\u{09BE}\u{0995}\u{09C7}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[8=0+580|6=2+560#3|3=2+530#3]"
+    );
+}
+
+#[test]
+fn indic_init_015() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/c7c17175758af3b6fd564d64fa75d32c194a7fa3.ttf",
+            "\u{002D}\u{0995}\u{09C7}",
+            "--show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[2=0+520#2|6=1+560#2|3=1+530#2]"
+    );
+}
+
+#[test]
 fn indic_joiner_candrabindu_001() {
     assert_eq!(
         shape(

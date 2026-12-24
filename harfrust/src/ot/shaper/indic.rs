@@ -1887,6 +1887,22 @@ fn final_reordering_impl(
             .in_range_inclusive(GeneralCategory::FORMAT, GeneralCategory::NON_SPACING_MARK)
         {
             buffer.info.get_mut(start)?.mask |= indic_plan.mask_array[indic_feature::INIT];
+
+            // A left matra moves before a placeholder or dotted-circle base,
+            // and any mark can ligate with it. Then the character before us
+            // in the text is not what we looked at above, and disables 'init'
+            // if we are shaped separately.
+            if start != 0 {
+                let previous = buffer.info.get(start - 1)?;
+                if matches!(
+                    previous.indic_category(),
+                    category::OT_PLACEHOLDER | category::OT_DOTTEDCIRCLE
+                ) && (previous.ligated()
+                    || (start > 1 && buffer.info.get(start - 2)?.syllable() == previous.syllable()))
+                {
+                    buffer.unsafe_to_break(Some(start - 1), Some(start + 1));
+                }
+            }
         } else if start != 0 {
             buffer.unsafe_to_break(Some(start - 1), Some(start + 1));
         }
