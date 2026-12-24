@@ -6238,6 +6238,18 @@ fn context_matching_018() {
 }
 
 #[test]
+fn context_matching_019() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/152825a19abd4a3094a41c9e4b4de5e2577dd1df.ttf",
+            "\u{0020}\u{FEE4}",
+            "--direction=rtl --show-flags --unsafe-to-concat --no-glyph-names --font-funcs=ot",
+        ),
+        "[32=1+716#2|1=0+37#2]"
+    );
+}
+
+#[test]
 fn cursive_positioning_001() {
     assert_eq!(
         shape(

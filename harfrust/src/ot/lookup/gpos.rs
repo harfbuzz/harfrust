@@ -941,8 +941,11 @@ impl<'a> CursivePos1<'a> {
         }
         let i = iter.index();
         let prev = iter.buffer.info.get(i).likely()?.as_glyph();
-        let index_prev = self.coverage.get(prev)? as usize;
-        let Some(exit_prev) = self.anchors.get::<AnchorTable>(index_prev * 2 + 1) else {
+        let exit_prev = self
+            .coverage
+            .get(prev)
+            .and_then(|index| self.anchors.get::<AnchorTable>(index as usize * 2 + 1));
+        let Some(exit_prev) = exit_prev else {
             iter.buffer
                 .unsafe_to_concat_from_outbuffer(Some(i), Some(iter.buffer.idx + 1));
             return None;
