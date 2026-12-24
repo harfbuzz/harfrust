@@ -3206,6 +3206,54 @@ fn aat_morx_034() {
 }
 
 #[test]
+fn aat_morx_035() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/e6185e88b04432fbf373594d5971686bb7dd698d.ttf",
+            "\u{0073}\u{0BCD}",
+            "--direction=ttb --script=Latn --font-funcs=ot",
+        ),
+        "[.notdef=0@-300,-977+0,-1240|dottedcircle=0@-281,-883+0,-1240|pulli-tamil=0@0,-1365+0]"
+    );
+}
+
+#[test]
+fn aat_morx_036() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/2030f4b556c428958dd6f87b9fca302b5c62bd99.ttf",
+            "\u{0061}\u{0062}\u{0063}",
+            "--no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+510|2=1+520|3=2+530]"
+    );
+}
+
+#[test]
+fn aat_morx_037() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/1896851bd09e7b4532e63ac260b3f6a60ce954cf.ttf",
+            "\u{0061}\u{0063}",
+            "--no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+510|3=1+530]"
+    );
+}
+
+#[test]
+fn aat_morx_038() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/0db5c3f94da23df493f995e814776de1d114a192.ttf",
+            "\u{0061}\u{0062}\u{0063}",
+            "--no-glyph-names --font-funcs=ot",
+        ),
+        "[1=0+510|3=2+530]"
+    );
+}
+
+#[test]
 fn aat_trak_001() {
     assert_eq!(
         shape(

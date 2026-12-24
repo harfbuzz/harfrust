@@ -187,41 +187,22 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
             self.buffer.glyph_set.insert(glyph);
         }
 
-        // Insertion state machines can emit glyphs during the end-of-text
-        // transition, when there is no current input glyph. output_glyph()
-        // supports that by copying the previous output glyph's metadata.
-        // Apply the AAT metadata to that new output glyph instead of indexing
-        // past the end of the input buffer.
-        let at_end = self.buffer.idx == self.buffer.len;
-        if at_end {
-            let out_len = self.buffer.out_len;
-            self.buffer.output_glyph(glyph);
-            if self.buffer.out_len == out_len {
-                return Some(());
-            }
+        // The new glyph starts as a copy of the current one, or of the previous
+        // one at the end of text. Only the copy should change. The copy of a
+        // deleted glyph stays deleted. Within the text, CoreText does not show
+        // it either.
+        let out_len = self.buffer.out_len;
+        self.buffer.output_glyph(glyph);
+        if self.buffer.out_len == out_len {
+            return Some(());
         }
 
         if glyph == DELETED_GLYPH {
             self.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_AAT_HAS_DELETED;
-            let info = if at_end {
-                self.buffer.prev_mut()?
-            } else {
-                self.buffer.cur_mut(0)?
-            };
-            info.set_aat_deleted();
-        } else {
-            if self.has_glyph_classes {
-                let glyph_props = self.layout.ot.glyph_props(glyph.into());
-                let info = if at_end {
-                    self.buffer.prev_mut()?
-                } else {
-                    self.buffer.cur_mut(0)?
-                };
-                info.set_glyph_props(glyph_props);
-            }
-        }
-        if !at_end {
-            self.buffer.output_glyph(glyph);
+            self.buffer.prev_mut()?.set_aat_deleted();
+        } else if self.has_glyph_classes {
+            let glyph_props = self.layout.ot.glyph_props(glyph.into());
+            self.buffer.prev_mut()?.set_glyph_props(glyph_props);
         }
         Some(())
     }
