@@ -272,6 +272,7 @@ struct MergedLookup {
     random_shift: u8,
     auto_zwnj: bool,
     auto_zwj: bool,
+    per_syllable: bool,
 }
 
 impl LookupCollector {
@@ -282,6 +283,7 @@ impl LookupCollector {
             random_shift: u8::MAX,
             auto_zwnj: true,
             auto_zwj: true,
+            per_syllable: false,
         };
         Self {
             lookups: Vec::new(),
@@ -307,6 +309,7 @@ impl LookupCollector {
                 merged.random_shift = merged.random_shift.min(lookup.random_shift);
                 merged.auto_zwnj &= lookup.auto_zwnj;
                 merged.auto_zwj &= lookup.auto_zwj;
+                merged.per_syllable |= lookup.per_syllable;
             }
             _ => {
                 *merged = MergedLookup {
@@ -315,6 +318,7 @@ impl LookupCollector {
                     random_shift: lookup.random_shift,
                     auto_zwnj: lookup.auto_zwnj,
                     auto_zwj: lookup.auto_zwj,
+                    per_syllable: lookup.per_syllable,
                 };
                 self.lookups.push(lookup);
             }
@@ -331,6 +335,7 @@ impl LookupCollector {
             lookup.random_shift = merged.random_shift;
             lookup.auto_zwnj = merged.auto_zwnj;
             lookup.auto_zwj = merged.auto_zwj;
+            lookup.per_syllable = merged.per_syllable;
         }
         crate::algs::sort_unstable_by(stage, Ord::cmp);
         self.stage_start = self.lookups.len();
