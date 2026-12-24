@@ -1,6 +1,7 @@
 //! Coverage and class definition tables, reduced to the arrays they search.
 
 use super::Offsets;
+use crate::bsearch::bsearch_by;
 use crate::budget::{Budget, Exhausted};
 use crate::ot::layout::MAX_CONTEXT_LENGTH;
 use crate::set_digest::SetDigest;
@@ -90,19 +91,18 @@ fn read_coverage<'a>(offsets: &Offsets<'a>, index: usize) -> Coverage<'a> {
 /// The position of `gid` among sorted ranges of glyphs.
 #[inline]
 fn find_range<T, G: PartialOrd>(ranges: &[T], gid: G, bounds: impl Fn(&T) -> (G, G)) -> Option<&T> {
-    ranges
-        .binary_search_by(|range| {
-            let (start, end) = bounds(range);
-            if end < gid {
-                Ordering::Less
-            } else if start > gid {
-                Ordering::Greater
-            } else {
-                Ordering::Equal
-            }
-        })
-        .ok()
-        .map(|index| &ranges[index])
+    bsearch_by(ranges.len(), |i| {
+        let (start, end) = bounds(&ranges[i]);
+        // In HarfBuzz's order, which matters if a range ends before it starts.
+        if start > gid {
+            Ordering::Greater
+        } else if end < gid {
+            Ordering::Less
+        } else {
+            Ordering::Equal
+        }
+    })
+    .map(|index| &ranges[index])
 }
 
 /// A coverage table: the glyphs it covers, each with a coverage index.
@@ -154,10 +154,7 @@ impl<'a> Coverage<'a> {
             Self::None => None,
             Self::Glyphs(glyphs) => {
                 let gid = GlyphId16::try_from(gid).ok()?;
-                glyphs
-                    .binary_search(&gid.into())
-                    .ok()
-                    .map(|index| index as u32)
+                bsearch_by(glyphs.len(), |i| glyphs[i].get().cmp(&gid)).map(|index| index as u32)
             }
             Self::Ranges(ranges) => {
                 let gid = GlyphId16::try_from(gid).ok()?;
@@ -239,10 +236,7 @@ impl<'a> Coverage<'a> {
 
 fn glyphs24_index(glyphs: &[BigEndian<GlyphId24>], gid: GlyphId) -> Option<u32> {
     let gid = GlyphId24::checked_new(gid.to_u32())?;
-    glyphs
-        .binary_search(&gid.into())
-        .ok()
-        .map(|index| index as u32)
+    bsearch_by(glyphs.len(), |i| glyphs[i].get().cmp(&gid)).map(|index| index as u32)
 }
 
 fn ranges24_index(ranges: &[RangeRecord2], gid: GlyphId) -> Option<u32> {
