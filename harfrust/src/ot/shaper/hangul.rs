@@ -111,8 +111,18 @@ fn is_zero_width_char(font: &ShaperFont<'_, '_>, c: Codepoint) -> bool {
     }
 }
 
+// Mark the boundary before the current character unsafe to concat.
+// In a reversed run the preceding glyph, if any, carries it in input order.
+fn unsafe_to_concat_before(plan: &ShapePlan, buffer: &mut Buffer) {
+    if plan.direction == buffer.direction || buffer.out_len == 0 {
+        buffer.unsafe_to_concat(Some(buffer.idx), Some(buffer.idx + 1));
+    } else {
+        buffer.unsafe_to_concat_from_outbuffer(Some(buffer.out_len - 1), Some(buffer.idx));
+    }
+}
+
 fn preprocess_text_hangul(
-    _: &ShapePlan,
+    plan: &ShapePlan,
     font: &ShaperFont<'_, '_>,
     buffer: &mut Buffer,
 ) -> Option<()> {
@@ -172,11 +182,6 @@ fn preprocess_text_hangul(
     // - <LV,T> we should compose if the whole thing can be composed, otherwise we should
     //   decompose.
 
-    // A V or T at the start would join a syllable at the end of preceding text.
-    if buffer.len != 0 && (is_v(buffer.info[0].glyph_id) || is_t(buffer.info[0].glyph_id)) {
-        buffer.unsafe_to_concat(Some(0), Some(1));
-    }
-
     buffer.clear_output();
     // Extent of most recently seen syllable; valid only if start < end
     let mut start = 0;
@@ -202,6 +207,8 @@ fn preprocess_text_hangul(
                 }
             } else {
                 // No valid syllable as base for tone mark; try to insert dotted circle.
+                // It would move before a syllable at the end of other preceding text.
+                unsafe_to_concat_before(plan, buffer);
                 if !buffer
                     .flags
                     .contains(BufferFlags::DO_NOT_INSERT_DOTTED_CIRCLE)
@@ -358,7 +365,7 @@ fn preprocess_text_hangul(
 
                     continue;
                 } else if tindex == 0
-                    && buffer.idx + 1 > buffer.len
+                    && buffer.idx + 1 < buffer.len
                     && is_t(buffer.cur(1)?.glyph_id)
                 {
                     // Mark unsafe between LV and T.
@@ -375,6 +382,9 @@ fn preprocess_text_hangul(
         } else if u == 0x25CC {
             // An existing dotted circle is a placeholder base for a tone mark.
             end = start + 1;
+        } else if is_v(u) || is_t(u) {
+            // Would join a syllable at the end of other preceding text.
+            unsafe_to_concat_before(plan, buffer);
         }
 
         // Didn't find a recognizable syllable, so we leave end <= start;

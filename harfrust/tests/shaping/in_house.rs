@@ -53250,6 +53250,78 @@ fn hangul_jamo_020() {
 }
 
 #[test]
+fn hangul_jamo_021() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/a53a0cec5cfac404bf7c80197ef00aada39388ed.ttf",
+            "\u{AC00}\u{0020}\u{11A8}",
+            "--font-funcs=ot --no-glyph-names --show-flags --unsafe-to-concat",
+        ),
+        "[5=0+1000|1=1+1000|4=2+1000#2]"
+    );
+}
+
+#[test]
+fn hangul_jamo_022() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/a53a0cec5cfac404bf7c80197ef00aada39388ed.ttf",
+            "\u{1100}\u{0020}\u{1161}",
+            "--font-funcs=ot --no-glyph-names --show-flags --unsafe-to-concat",
+        ),
+        "[2=0+1000|1=1+1000|3=2+1000#2]"
+    );
+}
+
+#[test]
+fn hangul_jamo_023() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/a53a0cec5cfac404bf7c80197ef00aada39388ed.ttf",
+            "\u{AC00}\u{0020}\u{302E}",
+            "--font-funcs=ot --no-glyph-names --show-flags --unsafe-to-concat",
+        ),
+        "[5=0+1000|1=1+1000#2|7=1@-500,0+0#2|8=1+1000#2]"
+    );
+}
+
+#[test]
+fn hangul_jamo_024() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/3240b3e24ac2c694162a199eb7006257e7b7f194.ttf",
+            "\u{AC00}\u{11FF}",
+            "--font-funcs=ot --no-glyph-names --show-flags --unsafe-to-concat",
+        ),
+        "[4=0+1000|3=1+1000#3]"
+    );
+}
+
+#[test]
+fn hangul_jamo_025() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/a53a0cec5cfac404bf7c80197ef00aada39388ed.ttf",
+            "\u{11A8}\u{0020}\u{AC00}",
+            "--font-funcs=ot --no-glyph-names --show-flags --unsafe-to-concat --script=hang --direction=rtl",
+        ),
+        "[5=2+1000|1=1+1000#2|4=0+1000]"
+    );
+}
+
+#[test]
+fn hangul_jamo_026() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/a53a0cec5cfac404bf7c80197ef00aada39388ed.ttf",
+            "\u{302E}\u{0020}\u{AC00}",
+            "--font-funcs=ot --no-glyph-names --show-flags --unsafe-to-concat --script=hang --direction=rtl",
+        ),
+        "[5=2+1000|1=1+1000#3|7=0@-500,0+0#2|8=0+1000#2]"
+    );
+}
+
+#[test]
 fn hebrew_diacritics_001() {
     assert_eq!(
         shape(
