@@ -113,7 +113,7 @@ fn collect_features(planner: &mut ShapePlanner) {
     }
 }
 
-fn setup_syllables(_: &ShapePlan, _: &ShaperFont<'_, '_>, buffer: &mut Buffer) -> Option<bool> {
+fn setup_syllables(plan: &ShapePlan, _: &ShaperFont<'_, '_>, buffer: &mut Buffer) -> Option<bool> {
     buffer.allocate_var(GlyphInfo::SYLLABLE_VAR);
 
     myanmar_machine::find_syllables_myanmar(buffer);
@@ -126,6 +126,14 @@ fn setup_syllables(_: &ShapePlan, _: &ShaperFont<'_, '_>, buffer: &mut Buffer) -
         start = end;
         end = buffer.next_syllable(start);
     }
+
+    flag_open_syllables(
+        plan,
+        buffer,
+        &[category::OT_H, category::OT_CS],
+        &[category::OT_ZWJ, category::OT_ZWNJ],
+        None,
+    )?;
 
     Some(false)
 }

@@ -243,6 +243,24 @@ fn setup_syllables(plan: &ShapePlan, _: &ShaperFont<'_, '_>, buffer: &mut Buffer
         buffer.unsafe_to_break(Some(start), Some(end));
     });
 
+    flag_open_syllables(
+        plan,
+        buffer,
+        &[
+            category::H,
+            category::HVM,
+            category::IS,
+            category::Sk,
+            category::R,
+            category::CS,
+            category::HN,
+            category::J,
+            category::SB,
+        ],
+        &[category::ZWNJ, category::J, category::SE],
+        Some(category::CGJ),
+    )?;
+
     if setup_rphf_mask(plan, buffer).is_none() {
         buffer.index_failed();
     }
