@@ -1534,7 +1534,7 @@ impl Buffer {
     }
 
     #[inline]
-    fn next_serial(&mut self) -> u8 {
+    pub(crate) fn next_serial(&mut self) -> u8 {
         // A `serial` overflow/wrap-around here is perfectly fine.
         self.serial = self.serial.wrapping_add(1);
 
@@ -2810,17 +2810,6 @@ impl Buffer {
                 .iter()
                 .take_while(|info| Some(info.syllable()) == syllable)
                 .count()
-    }
-
-    #[inline]
-    pub(crate) fn allocate_lig_id(&mut self) -> u8 {
-        let mut lig_id = self.next_serial() & 0x07;
-
-        if lig_id == 0 {
-            lig_id = self.allocate_lig_id();
-        }
-
-        lig_id
     }
 
     /// Sets the callback used to trace shaping operations, or removes it with `None`.

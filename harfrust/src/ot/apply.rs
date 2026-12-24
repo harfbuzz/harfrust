@@ -1098,6 +1098,57 @@ impl<'a, 'f, 'c> ApplyContext<'a, 'f, 'c> {
     }
 }
 
+/// Ligature ids have three bits, so not every ligature in the buffer can have
+/// its own. GPOS compares those of a base and its marks, so skip the ones in
+/// use from the previous base to the next. If all are, use the one furthest
+/// away. Matching input also compares ids, at any distance, so keep counting
+/// instead of using the lowest.
+///
+/// HB: _hb_allocate_lig_id
+#[doc(alias = "_hb_allocate_lig_id")]
+fn allocate_lig_id(buffer: &mut Buffer, match_end: usize) -> u8 {
+    // Limits the work on long runs of marks.
+    const MAX_DISTANCE: usize = 32;
+
+    // Zero means no ligature.
+    let mut used = 1u8;
+    let mut add = |info: &GlyphInfo| {
+        let new_used = used | (1 << info.lig_id());
+        if new_used == 0xFF {
+            return false;
+        }
+        used = new_used;
+        true
+    };
+    // Glyphs that GPOS can look past when it searches for a base or mark.
+    let skippable = |info: &GlyphInfo| {
+        info.is_mark() || info.is_default_ignorable() || (info.multiplied() && info.lig_comp() != 0)
+    };
+
+    let infos = buffer.info.get(..buffer.len).unwrap_or_default();
+    let matched = infos.get(buffer.idx..match_end).unwrap_or_default();
+    let after = infos.get(match_end..).unwrap_or_default();
+    let before = buffer.out_info().get(..buffer.out_len).unwrap_or_default();
+
+    let _ = matched.iter().all(&mut add)
+        && after
+            .iter()
+            .take(MAX_DISTANCE)
+            .all(|info| add(info) && skippable(info))
+        && before
+            .iter()
+            .rev()
+            .take(MAX_DISTANCE)
+            .all(|info| add(info) && skippable(info));
+
+    loop {
+        let lig_id = buffer.next_serial() & 0x07;
+        if used & (1 << lig_id) == 0 {
+            return lig_id;
+        }
+    }
+}
+
 pub fn ligate_input(
     ctx: &mut ApplyContext,
     // Including the first glyph
@@ -1165,7 +1216,7 @@ pub fn ligate_input(
         GlyphPropsFlags::empty()
     };
     let lig_id = if is_ligature {
-        ctx.buffer.allocate_lig_id()
+        allocate_lig_id(ctx.buffer, match_end)
     } else {
         0
     };
