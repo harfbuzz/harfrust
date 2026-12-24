@@ -465,9 +465,9 @@ impl<'a> PairPos1<'a> {
         let (mut lo, mut hi) = (0, read_uint(bytes, 0, width) as usize);
         while lo < hi {
             // The bounds are at most 24-bit, so the plain midpoint can't
-            // overflow.
-            #[allow(clippy::manual_midpoint)]
-            let mid = (lo + hi) / 2;
+            // overflow. Rounding down from the last record in the range, as
+            // HarfBuzz does, finds the same record if a glyph is listed twice.
+            let mid = (lo + hi - 1) / 2;
             let offset = width + mid * record_len;
             if offset + width > bytes.len() {
                 return None;
@@ -820,9 +820,21 @@ impl<'a> PairKern1<'a> {
         let count = data.read_at::<u16>(0).likely_ok()? as usize;
         let records: &[BigEndian<u32>] = data.read_array(2..2 + count * 4).ok()?;
         let second = second.to_u32();
-        if let Ok(found) = records.binary_search_by_key(&second, |record| record.get() >> 16) {
-            let value = records[found].get() as u16 as i16;
-            return apply_kerning(ctx, second_index, buf_idx, value);
+        // Not the standard binary search, which can find another record than
+        // HarfBuzz if a glyph is listed twice.
+        let (mut lo, mut hi) = (0, records.len());
+        while lo < hi {
+            // See `PairPos1::apply`.
+            let mid = (lo + hi - 1) / 2;
+            let record = records[mid].get();
+            let glyph = record >> 16;
+            if glyph < second {
+                lo = mid + 1;
+            } else if glyph > second {
+                hi = mid;
+            } else {
+                return apply_kerning(ctx, second_index, buf_idx, record as u16 as i16);
+            }
         }
         // The same hazard the digest reports, found the long way.
         ctx.buffer
