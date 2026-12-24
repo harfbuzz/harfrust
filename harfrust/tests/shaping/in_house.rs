@@ -56401,6 +56401,18 @@ fn kern_format1_001() {
 }
 
 #[test]
+fn kern_format1_002() {
+    assert_eq!(
+        shape(
+            "tests/fonts/in-house/16bc3e18d63b187154175a061b865e2b5ab92209.ttf",
+            "\u{0061}\u{0062}\u{0063}",
+            "--font-funcs=ot",
+        ),
+        "[a=0+510|b=1@300,0+820|c=2+530]"
+    );
+}
+
+#[test]
 fn kern_format2_001() {
     assert_eq!(
         shape(
