@@ -9,6 +9,7 @@ use harfrust::Tag;
 use read_fonts::{
     model::Format,
     tables::cmap::{CmapIterLimits, CmapSubtable},
+    tables::name::MacRomanMapping,
     TableProvider,
 };
 
@@ -851,8 +852,8 @@ pub unsafe extern "C" fn hr_face_reference_table(
 /// Adds the face's nominal cmap coverage to `out`, preserving existing entries.
 ///
 /// Uses the selected cmap subtable's stored character codes, without the symbol
-/// fallback or Mac Roman conversion applied by nominal glyph lookup. Variation
-/// sequences are not included. A missing cmap adds nothing.
+/// fallback applied by nominal glyph lookup. Mac Roman codes are converted to
+/// Unicode. Variation sequences are not included. A missing cmap adds nothing.
 /// # Safety
 /// `face` must be live; `out` must be live and must not be
 /// accessed concurrently while it is being modified.
@@ -862,7 +863,7 @@ pub unsafe extern "C" fn hr_face_collect_unicodes(face: *mut hr_face_t, out: *mu
     // reference is not used past this call.
     let face = unsafe { object::or_empty(face.cast_const()) };
     let Some(font) = face.font() else { return };
-    let Some((_, _, subtable)) = font
+    let Some((_, record, subtable)) = font
         .tables()
         .cmap()
         .ok()
@@ -878,6 +879,18 @@ pub unsafe extern "C" fn hr_face_collect_unicodes(face: *mut hr_face_t, out: *mu
     let Some(out) = (unsafe { object::as_mutable(out) }) else {
         return;
     };
+    if record.is_mac_roman() {
+        // The subtable is keyed by Mac Roman. Collect what lookup maps.
+        for code in 0..=u8::MAX {
+            if subtable
+                .map_codepoint(code)
+                .is_some_and(|glyph| glyph.to_u32() != 0)
+            {
+                out.add(MacRomanMapping.decode(code).into());
+            }
+        }
+        return;
+    }
     // A format 13 group maps an entire range to one glyph. Insert ranges
     // directly, both to bound malformed glyph IDs and to avoid iterating
     // over a million characters in a last-resort font. Groups must be sorted
