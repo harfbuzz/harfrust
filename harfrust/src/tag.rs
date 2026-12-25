@@ -352,7 +352,9 @@ impl Script {
     /// unknown `xxx2` or `xxx3` tag is [`Script::UNKNOWN`], and the `DFLT`
     /// tag returns `None`.
     ///
-    /// Mirrors HarfBuzz's `hb_ot_tag_to_script`.
+    /// Mirrors HarfBuzz's `hb_ot_tag_to_script`, except that the result is
+    /// normalized as [`Script::from_iso15924_tag`] does: `jamo` becomes
+    /// [`Script::HANGUL`], where HarfBuzz returns `Jamo`.
     pub fn from_ot_tag(tag: Tag) -> Option<Self> {
         let mut bytes = tag.to_be_bytes();
         if bytes[3] == b'2' || bytes[3] == b'3' {

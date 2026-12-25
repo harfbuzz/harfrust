@@ -53,7 +53,12 @@ font instance.
 
 ## Differences from hb-info
 
+- `--font-bold`, `--font-grade`, `--font-slant`, `--font-ppem`, `--sub-font`
+  and `--ft-load-flags` are not supported, `--font-size` takes only integers,
+  and the font cannot be read from standard input.
 - Palettes are listed without color swatches.
+- `.dfont` files are not supported.
+- Glyph names are cut at 63 bytes.
 - `hr-info` reads fonts with read-fonts, which accepts some tables HarfBuzz's
   sanitizer rejects.
 - CFF glyph extents honor the `FontMatrix`, which HarfBuzz ignores. This shows
