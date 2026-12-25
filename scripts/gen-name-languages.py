@@ -11,7 +11,12 @@ from pathlib import Path
 source = Path(sys.argv[1]).read_text(encoding="utf-8")
 entry = re.compile(r"^\s*\{\s*(0x[0-9a-fA-F]+|\d+),\s*\"([^\"]+)\"\}")
 
+# Keep HarfBuzz's copyright and permission notice.
+notice = source[: source.index("*/") + 2]
+
 out = [
+    notice,
+    "",
     "// Generated from HarfBuzz's hb-ot-name-language-static.hh by",
     "// scripts/gen-name-languages.py.",
     "",
