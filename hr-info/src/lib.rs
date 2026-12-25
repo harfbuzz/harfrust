@@ -41,7 +41,7 @@ pub struct Args {
 
     /// Font size, one or two integers, or 'upem'
     #[arg(long, value_parser = parse_font_size)]
-    font_size: Option<(i32, i32)>,
+    font_size: Option<FontSize>,
 
     /// Set font point-size
     #[arg(long)]
@@ -191,13 +191,19 @@ pub struct Args {
     face_loader: Option<String>,
 }
 
-fn parse_font_size(value: &str) -> Result<(i32, i32), String> {
+#[derive(Clone, Copy)]
+enum FontSize {
+    Upem,
+    Scale(i32, i32),
+}
+
+fn parse_font_size(value: &str) -> Result<FontSize, String> {
     if value == "upem" {
-        return Ok((0, 0));
+        return Ok(FontSize::Upem);
     }
     let (x, y) = value.split_once([',', ' ']).unwrap_or((value, value));
     let parse = |value: &str| value.trim().parse::<i32>().map_err(|e| e.to_string());
-    Ok((parse(x)?, parse(y)?))
+    Ok(FontSize::Scale(parse(x)?, parse(y)?))
 }
 
 /// Parses command-line arguments and runs the `hr-info` command.
@@ -389,6 +395,23 @@ fn parse_tag(s: &str) -> Tag {
         *dest = src;
     }
     Tag::new(&bytes)
+}
+
+/// Parses a name ID as `atoi` does, so that anything unparsable is zero. An
+/// ID out of range becomes the invalid one, which has no name.
+fn parse_name_id(s: &str) -> NameId {
+    let s = s.trim_start();
+    let (negative, s) = match s.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, s.strip_prefix('+').unwrap_or(s)),
+    };
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let digits = s[..end].trim_start_matches('0');
+    NameId::new(match digits {
+        "" => 0,
+        _ if negative => 0xFFFF,
+        _ => digits.parse().unwrap_or(0xFFFF),
+    })
 }
 
 /// Formats a number as C's `%g` does.
@@ -667,8 +690,8 @@ impl<'a> Info<'a> {
 
         let upem = i32::from(font.units_per_em());
         let (x_scale, y_scale) = match args.font_size {
-            Some((x, y)) if x != 0 || y != 0 => (x, y),
-            _ => (upem, upem),
+            Some(FontSize::Scale(x, y)) => (x, y),
+            Some(FontSize::Upem) | None => (upem, upem),
         };
 
         let shaper_font = ShaperFont::new(font).with_scale_separate(x_scale, y_scale);
@@ -1546,14 +1569,7 @@ impl<'a> Info<'a> {
 
     fn get_name(&mut self) {
         for name in &self.args.get_name {
-            // As `atoi`, anything unparsable is zero.
-            let digits: String = name
-                .trim_start()
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            let id = digits.parse::<u16>().unwrap_or(0);
-            self.show_name(name, NameId::new(id));
+            self.show_name(name, parse_name_id(name));
         }
     }
 
@@ -2045,6 +2061,27 @@ mod tests {
             "--get-style=wght",
         ]);
         assert_eq!(output, "2048\nRoboto\n400\n");
+    }
+
+    #[test]
+    fn font_size_zero_is_not_upem() {
+        let font = font("benches/fonts/Roboto-Regular.ttf");
+        let extents = |size: &str| run(&[&font, "-q", "--show-extents", size]);
+        assert_eq!(extents("--font-size=0"), "0\n0\n0\n");
+        assert_eq!(extents("--font-size=upem"), "1900\n-500\n0\n");
+    }
+
+    #[test]
+    fn parses_name_ids_like_atoi() {
+        let font = font("benches/fonts/Roboto-Regular.ttf");
+        let name = |id: &str| run(&[&font, "-q", &format!("--get-name={id}")]);
+        for id in ["1", "+1", " 1", "1x", "0001"] {
+            assert_eq!(name(id), "Roboto\n", "{id:?}");
+        }
+        for id in ["65535", "65536", "99999999999", "-1"] {
+            assert_eq!(name(id), "\n", "{id:?}");
+        }
+        assert_eq!(name("abc"), name("0"));
     }
 
     #[test]
