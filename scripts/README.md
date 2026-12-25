@@ -16,6 +16,9 @@ bash bump-version.sh 0.6.0
 python3 ./gen-shaping-tests.py
 
 python3 ./gen-shaping-tests.py /path/to/harfbuzz
+
+python3 ./gen-name-languages.py /path/to/harfbuzz/src/hb-ot-name-language-static.hh \
+  > ../hr-info/src/name_language.rs
 ```
 
 `gen-shaping-tests.py` assumes HarfBuzz is in `~/harfbuzz` by default. If

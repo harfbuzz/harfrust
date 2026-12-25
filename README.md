@@ -82,7 +82,7 @@ in the returned string. Per-glyph messages follow HarfBuzz's detailed trace mode
 
 ## Command-line tools
 
-The workspace ships two counterparts to HarfBuzz's utilities:
+The workspace ships three counterparts to HarfBuzz's utilities:
 
 - [`hr-shape`](./hr-shape) shapes text and prints the glyphs, like `hb-shape`.
   It enables tracing and exposes `--trace` to print messages and intermediate
@@ -90,6 +90,9 @@ The workspace ships two counterparts to HarfBuzz's utilities:
 - [`hr-view`](./hr-view) renders text with a font to a PNG image, like
   `hb-view`. Both tools take `--shapers`, so a font's own WebAssembly shaper
   can be used when built with the `wasm` feature.
+- [`hr-info`](./hr-info) reports a font's names, metrics, baselines, tables,
+  character and glyph sets, layout features, variations and palettes, like
+  `hb-info`.
 
 ## Notes about the port
 
@@ -137,6 +140,7 @@ There are no `unsafe` in this library and in most of its dependencies (excluding
   * `cargo semver-checks check-release -p harfrust`
   * `cargo semver-checks check-release -p hr-shape`
   * `cargo semver-checks check-release -p hr-view`
+  * `cargo semver-checks check-release -p hr-info` (once it has a release)
 * Commit to a branch and file a PR
 * Get PR reviewed and land
 * Pull/Rebase local main checkout, then
@@ -149,6 +153,7 @@ There are no `unsafe` in this library and in most of its dependencies (excluding
   * `cargo publish -p harfrust`
   * `cargo publish -p hr-shape`
   * `cargo publish -p hr-view`
+  * `cargo publish -p hr-info`
   * `cargo publish -p harfrust_capi`
 * Go to GitHub releases page, copy commit message and release tagged version.
 
