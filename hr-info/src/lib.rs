@@ -10,8 +10,8 @@ use std::sync::Arc;
 use clap::Parser;
 use harfrust::font::{Font, Format, Kind, NormalizedCoord, Variation};
 use harfrust::{Direction, GlyphId, Language, ParseSetting, Script, ShaperFont, Tag};
-use read_fonts::tables::base::{BaseAxis, BaseInstance};
-use read_fonts::tables::layout::{FeatureList, FeatureParams, ScriptList};
+use read_fonts::tables::base::BaseAxis;
+use read_fonts::tables::layout::{DeviceOrVariationIndex, FeatureList, FeatureParams, ScriptList};
 use read_fonts::tables::stat::AxisValue;
 use read_fonts::types::NameId;
 use read_fonts::{FontRef, TableProvider};
@@ -255,19 +255,24 @@ pub fn render(args: &Args) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("Error: cannot read '{}': {e}", font_path.display()))?;
     let data: Arc<Vec<u8>> = Arc::new(data);
     let blob: Arc<dyn AsRef<[u8]> + Send + Sync> = data.clone();
-    let font = Font::new(blob, args.face_index)
+    // As in HarfBuzz, the high half of the index selects a named instance,
+    // counting from one.
+    let font = Font::new(blob, args.face_index & 0xFFFF)
         .ok_or_else(|| format!("hr-info: {}: Failed loading font face", font_path.display()))?;
 
     let variations: Vec<Variation> = args.variations.iter().flatten().copied().collect();
+    let named_instance = args
+        .named_instance
+        .or_else(|| (args.face_index >> 16).checked_sub(1));
     let builder = font.instance_builder();
-    let font = match args.named_instance {
+    let font = match named_instance {
         Some(index) => builder
             .named_instance_with_overrides(index, variations.iter().copied())
             .build(),
         None => builder.variations(variations.iter().copied()).build(),
     };
 
-    let mut info = Info::new(args, &data, &font, &variations);
+    let mut info = Info::new(args, &data, &font, named_instance, &variations);
     info.run();
     Ok(info.out)
 }
@@ -648,7 +653,8 @@ struct Info<'a> {
     font: &'a Font,
     shaper_font: ShaperFont<'a, 'a>,
     font_ref: Option<FontRef<'a>>,
-    /// The user-space position set by `--named-instance` and `--variations`,
+    named_instance: Option<u32>,
+    /// The user-space position set by the named instance and `--variations`,
     /// one value per axis, as `hb_font_t::design_coords` holds it.
     design_coords: Vec<f32>,
     language: Language,
@@ -667,17 +673,20 @@ macro_rules! w {
 }
 
 impl<'a> Info<'a> {
-    fn new(args: &'a Args, data: &'a [u8], font: &'a Font, variations: &[Variation]) -> Self {
+    fn new(
+        args: &'a Args,
+        data: &'a [u8],
+        font: &'a Font,
+        named_instance: Option<u32>,
+        variations: &[Variation],
+    ) -> Self {
         let font_ref = matches!(font.kind(), Kind::Sfnt(..))
-            .then(|| FontRef::from_index(data, args.face_index).ok())
+            .then(|| FontRef::from_index(data, args.face_index & 0xFFFF).ok())
             .flatten();
 
         let axes = font.axes();
         let mut design_coords: Vec<f32> = axes.iter().map(|axis| axis.default_value()).collect();
-        let named_instance = args
-            .named_instance
-            .and_then(|index| font.named_instances().get(index));
-        if let Some(instance) = &named_instance {
+        if let Some(instance) = named_instance.and_then(|index| font.named_instances().get(index)) {
             for (coord, value) in design_coords.iter_mut().zip(instance.user_coords()) {
                 *coord = value;
             }
@@ -702,6 +711,7 @@ impl<'a> Info<'a> {
             font,
             shaper_font,
             font_ref,
+            named_instance,
             design_coords,
             language: args.language.clone().unwrap_or_else(default_language),
             upem,
@@ -882,7 +892,7 @@ impl<'a> Info<'a> {
         w!(self, "{name}\n");
     }
 
-    /// The name of the `--named-instance`, if one was given, or else the
+    /// The name of the named instance, if one was selected, or else the
     /// font's own `default` name.
     ///
     /// An index the font has no instance for still names one, which has no
@@ -892,7 +902,7 @@ impl<'a> Info<'a> {
         default: NameId,
         instance_name: fn(&harfrust::font::variation::NamedInstance<'a>) -> Option<NameId>,
     ) -> NameId {
-        let Some(index) = self.args.named_instance else {
+        let Some(index) = self.named_instance else {
             return default;
         };
         self.font
@@ -998,33 +1008,33 @@ impl<'a> Info<'a> {
 
     // Metrics.
 
-    /// Scales a horizontal distance in font units, rounding halves up, as
-    /// HarfBuzz does.
-    fn em_scale_x(&self, value: f64) -> i32 {
-        (value * f64::from(self.x_scale) / f64::from(self.upem) + 0.5).floor() as i32
+    /// Scales a distance in font units, rounding halves up, with the same
+    /// single-precision steps as HarfBuzz's `em_scalef_x`.
+    #[allow(clippy::cast_precision_loss)]
+    fn em_scalef(&self, value: f32, scale: i32) -> i32 {
+        let mult = scale as f32 / self.upem as f32;
+        (f64::from(value * mult) + 0.5).floor() as i32
     }
 
-    /// Scales a vertical distance in font units, rounding halves up.
-    fn em_scale_y(&self, value: f64) -> i32 {
-        (value * f64::from(self.y_scale) / f64::from(self.upem) + 0.5).floor() as i32
+    /// Scales whole font units with a truncated 16.16 multiplier, as
+    /// HarfBuzz's `em_scale_x` does.
+    #[allow(clippy::cast_precision_loss)]
+    fn em_scale(&self, value: i16, scale: i32) -> i32 {
+        let mult = ((i64::from(scale) * 0x10000) as f32 / self.upem as f32) as i64;
+        ((i64::from(value) * mult + 0x8000) >> 16) as i32
     }
 
-    /// The `MVAR` delta for `tag` at the font's location.
-    fn mvar_delta(&self, tag: Tag) -> f64 {
-        let coords = self.coords();
-        if coords.is_empty() {
-            return 0.0;
-        }
+    /// The unrounded `MVAR` delta for `tag` at the font's location.
+    fn mvar_delta(&self, tag: Tag) -> f32 {
         self.font_ref
             .as_ref()
-            .and_then(|font| font.mvar().ok())
-            .and_then(|mvar| mvar.metric_delta(tag, coords))
-            .map_or(0.0, |delta| delta.to_f64())
+            .and_then(|font| font.mvar().ok()?.at(self.coords())?.get(tag))
+            .map_or(0.0, |delta| delta.to_f64() as f32)
     }
 
     /// A metric as the font states it, as `hb_ot_metrics_get_position`
     /// returns it.
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, clippy::cast_precision_loss)]
     fn metric(&self, tag: Tag) -> Option<i32> {
         let font = self.font_ref.as_ref()?;
         // HarfBuzz reads a table whose identifying fields are all zero as
@@ -1050,30 +1060,30 @@ impl<'a> Info<'a> {
             .ok()
             .filter(|post| post.version().to_major_minor() != (0, 0));
         let var = self.mvar_delta(tag);
-        let x = |value: i32| Some(self.em_scale_x(f64::from(value) + var));
-        let y = |value: i32| Some(self.em_scale_y(f64::from(value) + var));
+        let x = |value: i32| Some(self.em_scalef(value as f32 + var, self.x_scale));
+        let y = |value: i32| Some(self.em_scalef(value as f32 + var, self.y_scale));
         let use_typo = raw_os2.as_ref().is_some_and(|os2| {
             os2.fs_selection()
                 .contains(read_fonts::tables::os2::SelectionFlags::USE_TYPO_METRICS)
         });
         let typo_or_hhea = |typo: fn(&read_fonts::tables::os2::Os2) -> i16,
                             hhea_value: fn(&read_fonts::tables::hhea::Hhea) -> i16,
-                            fix: fn(f64) -> f64| {
+                            fix: fn(f32) -> f32| {
             let value = match (&os2, &hhea) {
                 (Some(os2), _) if use_typo => typo(os2),
                 (_, Some(hhea)) => hhea_value(hhea),
                 _ => return None,
             };
-            Some(self.em_scale_y(fix(f64::from(value) + var)))
+            Some(self.em_scalef(fix(f32::from(value) + var), self.y_scale))
         };
         let vhea_metric = |value: fn(&read_fonts::tables::vhea::Vhea) -> i16,
-                           fix: fn(f64) -> f64| {
+                           fix: fn(f32) -> f32| {
             let value = value(vhea.as_ref()?);
-            Some(self.em_scale_x(fix(f64::from(value) + var)))
+            Some(self.em_scalef(fix(f32::from(value) + var), self.x_scale))
         };
-        let same: fn(f64) -> f64 = |v| v;
-        let up: fn(f64) -> f64 = f64::abs;
-        let down: fn(f64) -> f64 = |v| -v.abs();
+        let same: fn(f32) -> f32 = |v| v;
+        let up: fn(f32) -> f32 = f32::abs;
+        let down: fn(f32) -> f32 = |v| -v.abs();
         match &tag.to_be_bytes() {
             b"hasc" => typo_or_hhea(|os2| os2.s_typo_ascender(), |h| h.ascender().to_i16(), up),
             b"hdsc" => typo_or_hhea(
@@ -1107,6 +1117,13 @@ impl<'a> Info<'a> {
             b"stro" => y(i32::from(os2?.y_strikeout_position())),
             b"unds" => y(i32::from(post?.underline_thickness().to_i16())),
             b"undo" => y(i32::from(post?.underline_position().to_i16())),
+            // HarfBuzz's private tags for the values behind the line extents.
+            b"Oasc" => y(i32::from(os2?.s_typo_ascender())),
+            b"Odsc" => y(i32::from(os2?.s_typo_descender())),
+            b"Olgp" => y(i32::from(os2?.s_typo_line_gap())),
+            b"Hasc" => y(i32::from(hhea?.ascender().to_i16())),
+            b"Hdsc" => y(i32::from(hhea?.descender().to_i16())),
+            b"Hlgp" => y(i32::from(hhea?.line_gap().to_i16())),
             _ => None,
         }
     }
@@ -1438,13 +1455,26 @@ impl<'a> Info<'a> {
     /// A baseline as the font places it.
     fn baseline(&self, tag: Tag, direction: Direction, script: Tag) -> Option<i32> {
         let base = self.font_ref.as_ref()?.base().ok()?;
-        let instance = BaseInstance::with_coords(base, self.coords());
-        let value = instance.baseline(tag, Self::base_axis_kind(direction), script)?;
-        Some(if direction.is_vertical() {
-            self.em_scale_x(value.to_f64())
+        let coord = base
+            .axis(Self::base_axis_kind(direction))?
+            .baseline_coord(tag, script)?;
+        let scale = if direction.is_vertical() {
+            self.x_scale
         } else {
-            self.em_scale_y(value.to_f64())
-        })
+            self.y_scale
+        };
+        // HarfBuzz scales and rounds the coordinate and its delta separately.
+        let delta = match coord.device() {
+            Some(DeviceOrVariationIndex::VariationIndex(index)) => base
+                .item_var_store()
+                .and_then(|store| store.ok()?.compute_delta_f64(index.into(), self.coords()))
+                .unwrap_or(0.0),
+            _ => 0.0,
+        };
+        Some(
+            self.em_scale(coord.coordinate(), scale)
+                .saturating_add(self.em_scalef(delta as f32, scale)),
+        )
     }
 
     /// A baseline, or a synthesized one where the font has none, as
@@ -1692,7 +1722,7 @@ impl<'a> Info<'a> {
     // Character and glyph sets.
 
     fn glyph_name(&self, glyph: GlyphId) -> String {
-        self.font
+        self.shaper_font
             .glyph_name(glyph)
             .map_or_else(|| format!("gid{}", glyph.to_u32()), |name| name.to_string())
     }
@@ -2082,6 +2112,56 @@ mod tests {
             assert_eq!(name(id), "\n", "{id:?}");
         }
         assert_eq!(name("abc"), name("0"));
+    }
+
+    #[test]
+    fn scales_like_harfbuzz() {
+        assert_eq!(
+            run(&[
+                &font("tests/fonts/in-house/NotoSansCJK-VF.abc.ttf"),
+                "-q",
+                "--font-size=26",
+                "--get-baseline=icft",
+            ]),
+            "21\t\n"
+        );
+        assert_eq!(
+            run(&[
+                &font("benches/fonts/NotoSansDevanagari-Regular.ttf"),
+                "-q",
+                "--font-size=75",
+                "--get-metric=undo",
+            ]),
+            "-8\t\n"
+        );
+    }
+
+    #[test]
+    fn face_index_selects_a_named_instance() {
+        let font = font("benches/fonts/SourceSerifVariable-Roman.ttf");
+        let query = |args: &[&str]| {
+            let mut argv = vec![&*font, "-q", "--show-subfamily", "--get-style=wght"];
+            argv.extend_from_slice(args);
+            run(&argv)
+        };
+        assert_eq!(query(&["--face-index=65536"]), "ExtraLight\n200\n");
+        assert_eq!(
+            query(&["--face-index=65536", "--named-instance=1"]),
+            query(&["--named-instance=1"])
+        );
+    }
+
+    #[test]
+    fn gets_private_metrics() {
+        assert_eq!(
+            run(&[
+                &font("benches/fonts/Roboto-Regular.ttf"),
+                "-q",
+                "--get-metric=Oasc",
+                "--get-metric=Hasc",
+            ]),
+            "2146\t\n1900\t\n"
+        );
     }
 
     #[test]
