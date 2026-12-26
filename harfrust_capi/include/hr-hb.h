@@ -151,6 +151,7 @@
 #define hb_font_create                                   hr_font_create
 #define hb_font_create_sub_font                          hr_font_create_sub_font
 #define hb_font_destroy                                  hr_font_destroy
+#define hb_font_extents_t                                hr_font_extents_t
 #define hb_font_funcs_create                             hr_font_funcs_create
 #define hb_font_funcs_destroy                            hr_font_funcs_destroy
 #define hb_font_funcs_get_empty                          hr_font_funcs_get_empty
@@ -158,6 +159,8 @@
 #define hb_font_funcs_is_immutable                       hr_font_funcs_is_immutable
 #define hb_font_funcs_make_immutable                     hr_font_funcs_make_immutable
 #define hb_font_funcs_reference                          hr_font_funcs_reference
+#define hb_font_funcs_set_font_h_extents_func            hr_font_funcs_set_font_h_extents_func
+#define hb_font_funcs_set_font_v_extents_func            hr_font_funcs_set_font_v_extents_func
 #define hb_font_funcs_set_glyph_extents_func             hr_font_funcs_set_glyph_extents_func
 #define hb_font_funcs_set_glyph_h_advance_func           hr_font_funcs_set_glyph_h_advance_func
 #define hb_font_funcs_set_glyph_h_advances_func          hr_font_funcs_set_glyph_h_advances_func
@@ -172,7 +175,11 @@
 #define hb_font_funcs_set_variation_glyph_func           hr_font_funcs_set_variation_glyph_func
 #define hb_font_funcs_t                                  hr_font_funcs_t
 #define hb_font_get_empty                                hr_font_get_empty
+#define hb_font_get_extents_for_direction                hr_font_get_extents_for_direction
 #define hb_font_get_face                                 hr_font_get_face
+#define hb_font_get_font_extents_func_t                  hr_font_get_font_extents_func_t
+#define hb_font_get_font_h_extents_func_t                hr_font_get_font_h_extents_func_t
+#define hb_font_get_font_v_extents_func_t                hr_font_get_font_v_extents_func_t
 #define hb_font_get_glyph                                hr_font_get_glyph
 #define hb_font_get_glyph_advance_for_direction          hr_font_get_glyph_advance_for_direction
 #define hb_font_get_glyph_advance_func_t                 hr_font_get_glyph_advance_func_t
@@ -198,6 +205,7 @@
 #define hb_font_get_glyph_v_kerning                      hr_font_get_glyph_v_kerning
 #define hb_font_get_glyph_v_kerning_func_t               hr_font_get_glyph_v_kerning_func_t
 #define hb_font_get_glyph_v_origin                       hr_font_get_glyph_v_origin
+#define hb_font_get_h_extents                            hr_font_get_h_extents
 #define hb_font_get_nominal_glyph                        hr_font_get_nominal_glyph
 #define hb_font_get_nominal_glyph_func_t                 hr_font_get_nominal_glyph_func_t
 #define hb_font_get_nominal_glyphs                       hr_font_get_nominal_glyphs
@@ -207,6 +215,7 @@
 #define hb_font_get_ptem                                 hr_font_get_ptem
 #define hb_font_get_scale                                hr_font_get_scale
 #define hb_font_get_user_data                            hr_font_get_user_data
+#define hb_font_get_v_extents                            hr_font_get_v_extents
 #define hb_font_get_var_coords_normalized                hr_font_get_var_coords_normalized
 #define hb_font_get_variation_glyph                      hr_font_get_variation_glyph
 #define hb_font_get_variation_glyph_func_t               hr_font_get_variation_glyph_func_t

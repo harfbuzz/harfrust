@@ -1,9 +1,7 @@
-//! Caller-supplied font callbacks, mirroring the parts of HarfBuzz's
-//! `hb-font.h` that HarfRust's [`FontFuncs`] trait can back.
+//! Caller-supplied font callbacks, mirroring HarfBuzz's `hb-font.h`.
 //!
-//! A callback that is not set falls through to HarfRust's own implementation,
-//! which reads the font's tables. This matches HarfBuzz's parent-funcs
-//! chaining for the common case of overriding one or two callbacks.
+//! Unset callbacks delegate to the parent font. A root font uses its own
+//! tables until the caller installs a custom set of callbacks.
 
 use core::ffi::{c_uint, c_void};
 use core::mem::size_of;
@@ -14,9 +12,23 @@ use harfrust::ShaperFont;
 use harfrust::{Advances, FontFuncs, NominalGlyphs};
 use harfrust::{GlyphExtents, GlyphId};
 
-use crate::common::{hr_bool_t, hr_codepoint_t, hr_glyph_extents_t, hr_position_t};
+use crate::common::{
+    hr_bool_t, hr_codepoint_t, hr_font_extents_t, hr_glyph_extents_t, hr_position_t,
+};
 use crate::font::hr_font_t;
 use crate::object::{self, hr_destroy_func_t, hr_user_data_key_t, Empty, Object, ObjectHeader};
+
+/// Returns the font-wide extents for one writing direction.
+pub type hr_font_get_font_extents_func_t = Option<
+    unsafe extern "C" fn(
+        font: *mut hr_font_t,
+        font_data: *mut c_void,
+        extents: *mut hr_font_extents_t,
+        user_data: *mut c_void,
+    ) -> hr_bool_t,
+>;
+pub type hr_font_get_font_h_extents_func_t = hr_font_get_font_extents_func_t;
+pub type hr_font_get_font_v_extents_func_t = hr_font_get_font_extents_func_t;
 
 /// Maps a Unicode scalar value to a glyph. Returns false if there is none.
 pub type hr_font_get_nominal_glyph_func_t = Option<
@@ -233,6 +245,8 @@ pub struct hr_font_funcs_t {
     // Safety invariant: each callback in the slots from here to `extents` is
     // safe to call with the `user_data` held beside it, from any thread, for
     // as long as it is held.
+    font_h_extents: Option<Callback<hr_font_get_font_h_extents_func_t>>,
+    font_v_extents: Option<Callback<hr_font_get_font_v_extents_func_t>>,
     nominal_glyph: Option<Callback<hr_font_get_nominal_glyph_func_t>>,
     nominal_glyphs: Option<Callback<hr_font_get_nominal_glyphs_func_t>>,
     variation_glyph: Option<Callback<hr_font_get_variation_glyph_func_t>>,
@@ -308,6 +322,8 @@ impl Object for hr_font_funcs_t {
         // Afterwards every callback field holds `None`, and stays that way
         // for the same reason, so dropping the object runs no caller code.
         unsafe {
+            drop((&raw mut (*ptr).font_h_extents).replace(None));
+            drop((&raw mut (*ptr).font_v_extents).replace(None));
             drop((&raw mut (*ptr).nominal_glyph).replace(None));
             drop((&raw mut (*ptr).nominal_glyphs).replace(None));
             drop((&raw mut (*ptr).variation_glyph).replace(None));
@@ -745,6 +761,48 @@ pub unsafe extern "C" fn hr_font_funcs_set_glyph_v_origin_func(
     unsafe {
         set_callback(ffuncs, func, user_data, destroy, |ffuncs, new| {
             core::mem::replace(&mut ffuncs.v_origin, new)
+        });
+    }
+}
+
+/// Sets the horizontal font extents callback. A `NULL` callback clears the
+/// slot so that the parent can answer. The object takes ownership of
+/// `user_data` and calls `destroy` when the data is released.
+///
+/// # Safety
+/// `ffuncs` must be live, with exclusive access if mutable. The callback and
+/// destroy function must be safe to call with `user_data` from any thread.
+#[no_mangle]
+pub unsafe extern "C" fn hr_font_funcs_set_font_h_extents_func(
+    ffuncs: *mut hr_font_funcs_t,
+    func: hr_font_get_font_h_extents_func_t,
+    user_data: *mut c_void,
+    destroy: hr_destroy_func_t,
+) {
+    // SAFETY: The caller meets the lifetime, access and destroy requirements
+    // of `set_callback`. The closure returns the displaced slot for release.
+    unsafe {
+        set_callback(ffuncs, func, user_data, destroy, |ffuncs, new| {
+            core::mem::replace(&mut ffuncs.font_h_extents, new)
+        });
+    }
+}
+
+/// As [`hr_font_funcs_set_font_h_extents_func`], for vertical text.
+///
+/// # Safety
+/// As for [`hr_font_funcs_set_font_h_extents_func`].
+#[no_mangle]
+pub unsafe extern "C" fn hr_font_funcs_set_font_v_extents_func(
+    ffuncs: *mut hr_font_funcs_t,
+    func: hr_font_get_font_v_extents_func_t,
+    user_data: *mut c_void,
+    destroy: hr_destroy_func_t,
+) {
+    // SAFETY: As for the horizontal slot, with the same caller obligations.
+    unsafe {
+        set_callback(ffuncs, func, user_data, destroy, |ffuncs, new| {
+            core::mem::replace(&mut ffuncs.font_v_extents, new)
         });
     }
 }
@@ -1245,30 +1303,82 @@ impl<'a> FontFuncsAdapter<'a> {
         ))
     }
 
-    fn horizontal_ascender(&self) -> i32 {
-        // Font extents have no installable C callback yet. They are inherited
-        // from the nearest built-in font and rescaled at every parent step.
-        let mut font = self.state;
+    pub(crate) fn call_font_extents(&self, horizontal: bool) -> Option<hr_font_extents_t> {
+        // A parent answers at its own scale. Each step back to the child
+        // truncates separately, even if the first and final scales match.
+        let scale = |font: &hr_font_t| {
+            if horizontal {
+                font.y_scale
+            } else {
+                font.x_scale
+            }
+        };
         let mut scales = smallvec::SmallVec::<[(i32, i32); 4]>::new();
-        while font.funcs != builtin_funcs() {
-            // SAFETY: Each font owns its reference to its parent.
-            let Some(parent) = (unsafe { font.parent.as_ref() }) else {
-                break;
+        let mut font = self.font;
+        let mut state = self.state;
+        let mut extents = loop {
+            if state.funcs == builtin_funcs() {
+                break state.builtin_font_extents(horizontal)?;
+            }
+            // SAFETY: The live font owns a reference to its funcs object.
+            if let Some(funcs) = unsafe { state.funcs.as_ref() } {
+                let slot = if horizontal {
+                    &funcs.font_h_extents
+                } else {
+                    &funcs.font_v_extents
+                };
+                if let Some(cb) = slot {
+                    let func = cb.func?;
+                    let mut out = hr_font_extents_t::default();
+                    // SAFETY: The adapter and each parent step pair the font
+                    // pointer with its live state. The slot owns its user data,
+                    // and the callback writes into an initialized local.
+                    let found =
+                        unsafe { func(font, state.callback_data(), &raw mut out, cb.user_data) };
+                    if found == 0 {
+                        return None;
+                    }
+                    break out;
+                }
+            }
+            // SAFETY: Each font owns the reference to its parent, if any.
+            let Some(parent) = (unsafe { state.parent.as_ref() }) else {
+                if state.funcs.is_null() {
+                    break state.builtin_font_extents(horizontal)?;
+                }
+                return None;
             };
-            if parent.y_scale != font.y_scale {
-                scales.push((parent.y_scale, font.y_scale));
+            if scale(parent) != scale(state) {
+                scales.push((scale(parent), scale(state)));
             }
-            font = parent;
+            font = state.parent;
+            state = parent;
+        };
+        for &(from, to) in scales.iter().rev() {
+            extents.ascender = rescale(extents.ascender, from, to);
+            extents.descender = rescale(extents.descender, from, to);
+            extents.line_gap = rescale(extents.line_gap, from, to);
         }
-        if font.funcs.is_null() || font.funcs == builtin_funcs() {
-            if let Some(ascender) = font.builtin_horizontal_ascender() {
-                return scales
-                    .iter()
-                    .rev()
-                    .fold(ascender, |v, &(from, to)| rescale(v, from, to));
-            }
+        Some(extents)
+    }
+
+    pub(crate) fn font_extents_with_fallback(&self, horizontal: bool) -> hr_font_extents_t {
+        if let Some(metrics) = self.call_font_extents(horizontal) {
+            return metrics;
         }
-        (f64::from(self.state.y_scale) * 0.8) as i32
+        let (ascender, span) = if horizontal {
+            (
+                (f64::from(self.state.y_scale) * 0.8) as i32,
+                self.state.y_scale,
+            )
+        } else {
+            (self.state.x_scale / 2, self.state.x_scale)
+        };
+        hr_font_extents_t {
+            ascender,
+            descender: ascender - span,
+            ..Default::default()
+        }
     }
 
     pub(crate) fn origin_for_direction(
@@ -1297,7 +1407,7 @@ impl<'a> FontFuncsAdapter<'a> {
         // horizontal ascender above the horizontal origin.
         // SAFETY: The adapter holds a live font and its matching state.
         let dx = unsafe { self.state.glyph_h_advance(self.font, glyph) } / 2;
-        let dy = self.horizontal_ascender();
+        let dy = self.font_extents_with_fallback(true).ascender;
         if horizontal {
             (x.saturating_sub(dx), y.saturating_sub(dy))
         } else {

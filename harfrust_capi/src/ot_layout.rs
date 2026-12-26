@@ -1,11 +1,11 @@
-//! OpenType layout metadata, lookup glyph collection, and BASE baseline queries.
+//! OpenType layout metadata, lookup glyph collection, and BASE queries.
 
 use core::cell::Cell;
 use core::ffi::c_uint;
 use std::collections::HashSet;
 
-use harfrust::Tag;
-use read_fonts::tables::base::{BaseAxis, BaseInstance};
+use harfrust::{Language, Script, Tag};
+use read_fonts::tables::base::{BaseAxis, BaseInstance, BaseValue};
 use read_fonts::tables::gpos::{
     CursivePos, MarkBasePos, MarkLigPos, MarkMarkPos, PairPos, PositionSubtables,
 };
@@ -20,12 +20,12 @@ use read_fonts::tables::layout::{
 use read_fonts::types::F48Dot16;
 use read_fonts::{ReadError, TableProvider};
 
-use crate::common::hr_glyph_extents_t;
 use crate::common::{
     hr_bool_t, hr_direction_t, hr_language_t, hr_position_t, hr_script_t, hr_tag_t, ot_round,
     script_to_rust, tag_from_rust, tag_to_rust, write_out, Page, HR_DIRECTION_LTR,
     HR_DIRECTION_RTL,
 };
+use crate::common::{hr_font_extents_t, hr_glyph_extents_t, language_ref};
 use crate::common::{
     HR_SCRIPT_BENGALI, HR_SCRIPT_DEVANAGARI, HR_SCRIPT_DOGRA, HR_SCRIPT_GUJARATI,
     HR_SCRIPT_GUNJALA_GONDI, HR_SCRIPT_GURMUKHI, HR_SCRIPT_LIMBU, HR_SCRIPT_MARCHEN,
@@ -35,7 +35,9 @@ use crate::common::{
     HR_SCRIPT_ZANABAZAR_SQUARE,
 };
 use crate::face::hr_face_t;
-use crate::font::{hr_font_get_glyph_extents, hr_font_get_nominal_glyph, hr_font_t};
+use crate::font::{
+    extents_for_direction, hr_font_get_glyph_extents, hr_font_get_nominal_glyph, hr_font_t,
+};
 use crate::object;
 use crate::ot_tag::script_from_ot_tag;
 use crate::set::hr_set_t;
@@ -1066,6 +1068,26 @@ fn scale_metric(value: F48Dot16, scale: i32, upem: i32) -> i32 {
     ot_round(value.to_f64() * f64::from(scale) / f64::from(upem)) as i32
 }
 
+// Horizontal text measures BASE coordinates on the y axis, vertical on x.
+fn base_scale(font: &hr_font_t, direction: hr_direction_t) -> (i32, u16) {
+    let (scale, ppem) = match axis(direction) {
+        BaseAxis::Horizontal => (font.y_scale, font.y_ppem),
+        BaseAxis::Vertical => (font.x_scale, font.x_ppem),
+    };
+    // Device sizes outside the 16-bit range cannot select an entry.
+    (scale, u16::try_from(ppem).unwrap_or(0))
+}
+
+fn scale_base_value(value: BaseValue, scale: i32, upem: i32, ppem: u16) -> i32 {
+    let scaled = scale_metric(value.value, scale, upem);
+    let device = if ppem == 0 {
+        0
+    } else {
+        ot_round(f64::from(value.delta_px) * f64::from(scale) / f64::from(ppem)) as i32
+    };
+    scaled.saturating_add(device)
+}
+
 fn baseline(
     font: &hr_font_t,
     baseline_tag: hr_ot_layout_baseline_tag_t,
@@ -1075,31 +1097,14 @@ fn baseline(
     let instance = font.instance()?;
     let base = instance.tables().base().ok()?;
     let base = BaseInstance::with_coords(base, instance.normalized_coords());
-    let horizontal = matches!(axis(direction), BaseAxis::Horizontal);
-    // The baseline is a y coordinate in horizontal text and an x coordinate
-    // in vertical text, so use the ppem and scale of that coordinate axis.
-    let ppem = if horizontal { font.y_ppem } else { font.x_ppem };
-    // OpenType device tables address a 16-bit ppem. A larger setting cannot
-    // select an entry, but the design-unit coordinate remains available.
-    let device_ppem = u16::try_from(ppem).unwrap_or(0);
+    let (scale, ppem) = base_scale(font, direction);
     let value = base.baseline_for_ppem(
         tag_to_rust(baseline_tag),
         axis(direction),
         tag_to_rust(script_tag),
-        device_ppem,
+        ppem,
     )?;
-    let scale = if horizontal {
-        font.y_scale
-    } else {
-        font.x_scale
-    };
-    let scaled = scale_metric(value.value, scale, font.upem());
-    let device = if device_ppem == 0 {
-        0
-    } else {
-        ot_round(f64::from(value.delta_px) * f64::from(scale) / f64::from(device_ppem)) as i32
-    };
-    Some(scaled.saturating_add(device))
+    Some(scale_base_value(value, scale, font.upem(), ppem))
 }
 
 /// Reads a baseline from `BASE`. The language tag is currently unused.
@@ -1138,16 +1143,26 @@ fn has_base_script(font: &hr_font_t, direction: hr_direction_t, tag: Tag) -> boo
         })
 }
 
-fn selected_base_script(font: &hr_font_t, direction: hr_direction_t, script: hr_script_t) -> Tag {
-    let Some(script) = script_to_rust(script) else {
-        return Tag::from_u32(0);
-    };
-    let tags = script.tags();
-    tags.as_slice()
+fn selected_base_tags(
+    font: &hr_font_t,
+    direction: hr_direction_t,
+    script: hr_script_t,
+    language: Option<&Language>,
+) -> (hr_tag_t, hr_tag_t) {
+    let (scripts, languages) = Script::tags_for_language(script_to_rust(script), language);
+    let scripts = scripts.as_slice();
+    let script = scripts
         .iter()
         .copied()
         .find(|tag| has_base_script(font, direction, *tag))
-        .unwrap_or_else(|| tags.as_slice().first().copied().unwrap_or(Tag::from_u32(0)))
+        .or_else(|| scripts.last().copied())
+        .map_or(HR_OT_TAG_DEFAULT_SCRIPT, tag_from_rust);
+    let language = languages
+        .as_slice()
+        .last()
+        .copied()
+        .map_or(HR_OT_TAG_DEFAULT_LANGUAGE, tag_from_rust);
+    (script, language)
 }
 
 /// Reads a baseline using a Unicode script instead of an OpenType script tag.
@@ -1165,8 +1180,8 @@ pub unsafe extern "C" fn hr_ot_layout_get_baseline2(
 ) -> hr_bool_t {
     // SAFETY: `font` is `NULL`, or live by this function's contract.
     let state = unsafe { object::or_empty(font.cast_const()) };
-    let selected = selected_base_script(state, direction, script);
-    if let Some(value) = baseline(state, baseline_tag, direction, tag_from_rust(selected)) {
+    let (selected, _) = selected_base_tags(state, direction, script, None);
+    if let Some(value) = baseline(state, baseline_tag, direction, selected) {
         // SAFETY: `coord` is `NULL` or writable by this function's contract.
         unsafe { write_out(coord, value) };
         1
@@ -1175,29 +1190,92 @@ pub unsafe extern "C" fn hr_ot_layout_get_baseline2(
     }
 }
 
-fn extents(font: &hr_font_t, direction: hr_direction_t) -> (i32, i32) {
-    let horizontal = matches!(axis(direction), BaseAxis::Horizontal);
-    let Some(instance) = font.instance() else {
-        return (0, 0);
-    };
-    if horizontal {
-        instance.metrics().hhea_line.map_or((0, 0), |line| {
-            (
-                scale_metric(line.ascender, font.y_scale, font.upem()),
-                scale_metric(line.descender, font.y_scale, font.upem()),
-            )
-        })
-    } else {
-        instance
-            .metrics()
-            .vhea_line
-            .map_or((font.x_scale / 2, -font.x_scale / 2), |line| {
-                (
-                    scale_metric(line.ascender, font.x_scale, font.upem()),
-                    scale_metric(line.descender, font.x_scale, font.upem()),
-                )
-            })
-    }
+fn base_extents(
+    font: &hr_font_t,
+    direction: hr_direction_t,
+    script_tag: hr_tag_t,
+    language_tag: hr_tag_t,
+) -> Option<hr_font_extents_t> {
+    let instance = font.instance()?;
+    let base = instance.tables().base().ok()?;
+    let script = base
+        .axis(axis(direction))?
+        .base_script(tag_to_rust(script_tag))?;
+    let default = script.default_min_max().transpose().ok()?;
+    let language = script
+        .base_lang_sys_records()
+        .iter()
+        .find(|record| record.base_lang_sys_tag() == tag_to_rust(language_tag))
+        .map(|record| record.min_max(script.offset_data()))
+        .transpose()
+        .ok()?;
+
+    // A language can override just one end. An explicit zero is a coordinate.
+    let min = language
+        .as_ref()
+        .and_then(|m| m.min_coord())
+        .or_else(|| default.as_ref()?.min_coord())?
+        .ok()?;
+    let max = language
+        .as_ref()
+        .and_then(|m| m.max_coord())
+        .or_else(|| default.as_ref()?.max_coord())?
+        .ok()?;
+    let base = BaseInstance::with_coords(base, instance.normalized_coords());
+    let (scale, ppem) = base_scale(font, direction);
+    let resolve =
+        |coord| scale_base_value(base.coord_for_ppem(coord, ppem), scale, font.upem(), ppem);
+    Some(hr_font_extents_t {
+        ascender: resolve(&max),
+        descender: resolve(&min),
+        ..Default::default()
+    })
+}
+
+/// Reads script and language extents from OpenType `BASE` MinMax records.
+/// Returns true and sets the line gap to zero if both coordinates exist.
+/// Otherwise returns false and writes the font-wide extents for the direction.
+///
+/// # Safety
+/// `font` must be a live font. `extents` must be `NULL` or writable.
+#[no_mangle]
+pub unsafe extern "C" fn hr_ot_layout_get_font_extents(
+    font: *mut hr_font_t,
+    direction: hr_direction_t,
+    script_tag: hr_tag_t,
+    language_tag: hr_tag_t,
+    extents: *mut hr_font_extents_t,
+) -> hr_bool_t {
+    // SAFETY: `font` is `NULL` or live by this function's contract.
+    let state = unsafe { object::or_empty(font.cast_const()) };
+    let found = base_extents(state, direction, script_tag, language_tag);
+    // SAFETY: `font` is `NULL` or live by this function's contract.
+    let result = found.unwrap_or_else(|| unsafe { extents_for_direction(font, direction) });
+    // SAFETY: `extents` is `NULL` or writable by this function's contract.
+    unsafe { write_out(extents, result) };
+    hr_bool_t::from(found.is_some())
+}
+
+/// Like [`hr_ot_layout_get_font_extents`], taking a Unicode script and a language.
+///
+/// # Safety
+/// As for [`hr_ot_layout_get_font_extents`]. `language` must be `NULL` or
+/// an interned language returned by this API.
+#[no_mangle]
+pub unsafe extern "C" fn hr_ot_layout_get_font_extents2(
+    font: *mut hr_font_t,
+    direction: hr_direction_t,
+    script: hr_script_t,
+    language: hr_language_t,
+    extents: *mut hr_font_extents_t,
+) -> hr_bool_t {
+    // SAFETY: `font` is `NULL` or live by this function's contract.
+    let state = unsafe { object::or_empty(font.cast_const()) };
+    // SAFETY: `language` is `NULL` or interned by this function's contract.
+    let language = unsafe { language_ref(language) };
+    let (script, language) = selected_base_tags(state, direction, script, language);
+    // SAFETY: The requirements on `font` and `extents` are the same.
+    unsafe { hr_ot_layout_get_font_extents(font, direction, script, language, extents) }
 }
 
 /// The extents of the glyph the font has for a character, as the font's
@@ -1243,6 +1321,8 @@ unsafe fn baseline_with_fallback(
         return value;
     }
     let horizontal = matches!(axis(direction), BaseAxis::Horizontal);
+    // SAFETY: The caller guarantees a live font or `NULL`.
+    let font_extents = || unsafe { extents_for_direction(font_ptr, direction) };
     let span = if horizontal {
         font.y_scale
     } else {
@@ -1278,7 +1358,7 @@ unsafe fn baseline_with_fallback(
             ) {
                 bottom.saturating_add(span)
             } else {
-                extents(font, direction).0
+                font_extents().ascender
             }
         }
         HR_OT_LAYOUT_BASELINE_TAG_IDEO_EMBOX_BOTTOM_OR_LEFT => {
@@ -1290,7 +1370,7 @@ unsafe fn baseline_with_fallback(
             ) {
                 top.saturating_sub(span)
             } else {
-                extents(font, direction).1
+                font_extents().descender
             }
         }
         HR_OT_LAYOUT_BASELINE_TAG_IDEO_FACE_TOP_OR_RIGHT
@@ -1436,7 +1516,7 @@ pub unsafe extern "C" fn hr_ot_layout_get_baseline_with_fallback2(
     let state = unsafe { object::or_empty(font.cast_const()) };
     // From here on the script is an OpenType tag, the one `BASE` is asked
     // for, as it is for `hr_ot_layout_get_baseline_with_fallback`.
-    let selected = tag_from_rust(selected_base_script(state, direction, script));
+    let (selected, _) = selected_base_tags(state, direction, script, None);
     // SAFETY: `font` is `NULL`, or live by this function's contract,
     // which is all `baseline_with_fallback` asks.
     let value = unsafe { baseline_with_fallback(font, baseline_tag, direction, selected) };

@@ -10,7 +10,8 @@ as HarfBuzz itself without collisions.
 # Scope
 
 This covers shaping: blobs, faces, fonts, buffers and `hr_shape`, plus OpenType
-`BASE` baseline and `MATH` queries. It also provides layout script/feature and lookup queries,
+`BASE` baseline and font extents queries and `MATH` queries. It also provides
+layout script/feature and lookup queries,
 OpenType script and language tag conversion, and the complete set and map
 container APIs. The optional `subset` feature adds Skera-backed font subsetting.
 Drawing and painting callbacks are outside this API.

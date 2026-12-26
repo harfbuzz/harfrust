@@ -16,6 +16,8 @@
 #define hb_ot_layout_get_baseline2                       hr_ot_layout_get_baseline2
 #define hb_ot_layout_get_baseline_with_fallback          hr_ot_layout_get_baseline_with_fallback
 #define hb_ot_layout_get_baseline_with_fallback2         hr_ot_layout_get_baseline_with_fallback2
+#define hb_ot_layout_get_font_extents                    hr_ot_layout_get_font_extents
+#define hb_ot_layout_get_font_extents2                   hr_ot_layout_get_font_extents2
 #define hb_ot_layout_get_horizontal_baseline_tag_for_script hr_ot_layout_get_horizontal_baseline_tag_for_script
 #define hb_ot_layout_has_positioning                     hr_ot_layout_has_positioning
 #define hb_ot_layout_has_substitution                    hr_ot_layout_has_substitution

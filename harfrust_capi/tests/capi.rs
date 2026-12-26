@@ -789,6 +789,222 @@ fn math_kerning_searches_a_full_kern_table() {
 }
 
 #[test]
+fn font_extents_use_callbacks_and_rescale_at_each_parent() {
+    unsafe extern "C" fn metrics(
+        font: *mut hr_font_t,
+        data: *mut c_void,
+        out: *mut hr_font_extents_t,
+        user_data: *mut c_void,
+    ) -> hr_bool_t {
+        // The answering font receives its own data, plus the selected slot's.
+        if data != font.cast() {
+            return 0;
+        }
+        unsafe {
+            *out = *user_data.cast::<hr_font_extents_t>();
+        }
+        1
+    }
+
+    let mut h = hr_font_extents_t {
+        ascender: 801,
+        descender: -251,
+        line_gap: 41,
+        ..Default::default()
+    };
+    let mut v = hr_font_extents_t {
+        ascender: 502,
+        descender: -451,
+        line_gap: 15,
+        ..Default::default()
+    };
+    unsafe {
+        with_font(|_, parent| {
+            hr_font_set_scale(parent, 1000, 1000);
+            let child = hr_font_create_sub_font(parent);
+            hr_font_set_scale(child, 500, 600);
+            let font = hr_font_create_sub_font(child);
+            hr_font_set_scale(font, -1000, 1000);
+            let funcs = hr_font_funcs_create();
+            hr_font_funcs_set_font_h_extents_func(funcs, Some(metrics), (&raw mut h).cast(), None);
+            hr_font_funcs_set_font_v_extents_func(funcs, Some(metrics), (&raw mut v).cast(), None);
+            hr_font_set_funcs(parent, funcs, parent.cast(), None);
+            hr_font_funcs_destroy(funcs);
+
+            let mut out = hr_font_extents_t::default();
+            assert_eq!(hr_font_get_h_extents(font, &raw mut out), 1);
+            assert_eq!((out.ascender, out.descender, out.line_gap), (800, -250, 40));
+            let expected = out;
+            out = hr_font_extents_t::default();
+            // There is no BASE. A layout miss must return the callback result.
+            assert_eq!(
+                hr_ot_layout_get_font_extents2(
+                    font,
+                    HR_DIRECTION_RTL,
+                    HR_SCRIPT_ARABIC,
+                    ptr::null(),
+                    &raw mut out
+                ),
+                0
+            );
+            assert_eq!(out, expected);
+            assert_eq!(hr_font_get_v_extents(font, &raw mut out), 1);
+            assert_eq!(
+                (out.ascender, out.descender, out.line_gap),
+                (-502, 450, -14)
+            );
+            let vertical = out;
+            hr_font_get_extents_for_direction(font, HR_DIRECTION_BTT, &raw mut out);
+            assert_eq!(out, vertical);
+            hr_font_get_extents_for_direction(font, HR_DIRECTION_LTR, &raw mut out);
+            assert_eq!(out, expected);
+            hr_font_destroy(font);
+            hr_font_destroy(child);
+        });
+    }
+}
+
+#[test]
+fn missing_font_extents_are_synthesized_only_for_direction_queries() {
+    unsafe {
+        with_font(|_, font| {
+            hr_font_set_scale(font, 1501, -1003);
+            let mut out = hr_font_extents_t::default();
+            assert_eq!(hr_font_get_h_extents(font, &raw mut out), 1);
+            assert_eq!(out.ascender, -1080);
+            assert_eq!(hr_font_get_v_extents(font, &raw mut out), 0);
+            assert_eq!(out, hr_font_extents_t::default());
+            hr_font_get_extents_for_direction(font, HR_DIRECTION_TTB, &raw mut out);
+            assert_eq!((out.ascender, out.descender, out.line_gap), (750, -751, 0));
+            let funcs = hr_font_funcs_create();
+            hr_font_set_funcs(font, funcs, ptr::null_mut(), None);
+            hr_font_funcs_destroy(funcs);
+            assert_eq!(hr_font_get_h_extents(font, &raw mut out), 0);
+            assert_eq!(out, hr_font_extents_t::default());
+            hr_font_get_extents_for_direction(font, HR_DIRECTION_RTL, &raw mut out);
+            assert_eq!((out.ascender, out.descender, out.line_gap), (-802, 201, 0));
+        });
+    }
+}
+
+#[test]
+fn base_extents_inherit_coordinates_and_scale_on_the_baseline_axis() {
+    // Both axes share one script list. Latin has only a maximum. Arabic has
+    // both coordinates, and Urdu overrides just the minimum with zero.
+    #[rustfmt::skip]
+    let base = vec![
+        0, 1, 0, 0, 0, 8, 0, 8, // BASE header
+        0, 0, 0, 4, // Axis, no baseline tags
+        0, 2, b'a', b'r', b'a', b'b', 0, 14, b'l', b'a', b't', b'n', 0, 50,
+        0, 0, 0, 12, 0, 1, b'U', b'R', b'D', b' ', 0, 26,
+        0, 6, 0, 10, 0, 0, 0, 1, 0xfe, 0x70, 0, 1, 4, 0xb0, // -400, 1200
+        0, 6, 0, 0, 0, 0, 0, 1, 0, 0, // URD
+        0, 0, 0, 6, 0, 0, 0, 0, 0, 6, 0, 0, 0, 1, 3, 0x84, // latn
+    ];
+    let mut head = vec![0; 54];
+    head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+    let mut hhea = vec![0; 36];
+    hhea[4..10].copy_from_slice(&[3, 0x20, 0xff, 0x38, 0, 50]); // 800, -200, 50
+    let data = sfnt(&[
+        (b"BASE", base),
+        (b"head", head),
+        (b"hhea", hhea),
+        (b"maxp", maxp(1, false)),
+    ]);
+    unsafe {
+        let blob = blob_over(&data);
+        let face = hr_face_create(blob, 0);
+        let font = hr_font_create(face);
+        hr_font_set_scale(font, 1501, 2000);
+        let urdu = hr_language_from_string(c"ur".as_ptr(), -1);
+        for (direction, script, language, found, expected) in [
+            (
+                HR_DIRECTION_RTL,
+                HR_SCRIPT_ARABIC,
+                ptr::null(),
+                1,
+                (2400, -800, 0),
+            ),
+            (HR_DIRECTION_RTL, HR_SCRIPT_ARABIC, urdu, 1, (2400, 0, 0)),
+            (HR_DIRECTION_TTB, HR_SCRIPT_ARABIC, urdu, 1, (1801, 0, 0)),
+            (
+                HR_DIRECTION_LTR,
+                HR_SCRIPT_LATIN,
+                ptr::null(),
+                0,
+                (1600, -400, 100),
+            ),
+            (
+                HR_DIRECTION_BTT,
+                HR_SCRIPT_LATIN,
+                ptr::null(),
+                0,
+                (750, -751, 0),
+            ),
+        ] {
+            let mut out = hr_font_extents_t::default();
+            assert_eq!(
+                hr_ot_layout_get_font_extents2(font, direction, script, language, &raw mut out),
+                found
+            );
+            assert_eq!((out.ascender, out.descender, out.line_gap), expected);
+            assert_eq!(
+                hr_ot_layout_get_font_extents2(font, direction, script, language, ptr::null_mut()),
+                found
+            );
+        }
+        let mut out = hr_font_extents_t::default();
+        assert_eq!(
+            hr_ot_layout_get_font_extents(
+                font,
+                HR_DIRECTION_RTL,
+                u32::from_be_bytes(*b"arab"),
+                u32::from_be_bytes(*b"URD "),
+                &raw mut out
+            ),
+            1
+        );
+        assert_eq!((out.ascender, out.descender, out.line_gap), (2400, 0, 0));
+        hr_font_destroy(font);
+        hr_face_destroy(face);
+        hr_blob_destroy(blob);
+    }
+}
+
+#[test]
+fn base_extents_fall_back_to_typographic_metrics_when_requested() {
+    let mut os2 = vec![0; 96];
+    os2[..2].copy_from_slice(&4u16.to_be_bytes());
+    os2[62..64].copy_from_slice(&0x80u16.to_be_bytes()); // USE_TYPO_METRICS
+    os2[68..74].copy_from_slice(&[3, 0x84, 0xff, 0x9c, 0, 30]); // 900, -100, 30
+    let data = sfnt(&[
+        (b"OS/2", os2),
+        (b"hhea", vec![0; 36]),
+        (b"maxp", maxp(1, false)),
+    ]);
+    unsafe {
+        let blob = blob_over(&data);
+        let face = hr_face_create(blob, 0);
+        let font = hr_font_create(face);
+        let mut out = hr_font_extents_t::default();
+        assert_eq!(
+            hr_ot_layout_get_font_extents(
+                font,
+                HR_DIRECTION_LTR,
+                HR_OT_TAG_DEFAULT_SCRIPT,
+                HR_OT_TAG_DEFAULT_LANGUAGE,
+                &raw mut out
+            ),
+            0
+        );
+        assert_eq!((out.ascender, out.descender, out.line_gap), (900, -100, 30));
+        hr_font_destroy(font);
+        hr_face_destroy(face);
+        hr_blob_destroy(blob);
+    }
+}
+
+#[test]
 fn base_baselines_follow_script_and_font_scale() {
     unsafe {
         with_named_font("NotoSansCJK.subset1.otf", |_face, font| {
