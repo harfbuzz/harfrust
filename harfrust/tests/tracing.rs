@@ -1,7 +1,8 @@
 #![cfg(feature = "tracing")]
 
 use harfrust::{
-    font::Font, shape, Buffer, ContentType, Feature, SerializeFlags, ShapeOptions, ShaperFont,
+    font::Font, shape, Buffer, ContentType, Direction, Feature, Script, SerializeFlags,
+    ShapeOptions, ShaperFont,
 };
 use std::sync::{Arc, Mutex};
 
@@ -494,5 +495,79 @@ fn unavailable_glyph_extents_are_omitted() {
     assert_eq!(
         buffer.serialize(None, SerializeFlags::GLYPH_EXTENTS),
         buffer.serialize(None, SerializeFlags::default())
+    );
+}
+
+/// Shapes `text` as `script`, skipping `step`, in a buffer that was shaped
+/// before as Arabic.
+fn reshape_without_step(
+    instance: &Font,
+    text: &str,
+    script: Script,
+    direction: Direction,
+    step: &'static str,
+) -> Buffer {
+    let font = ShaperFont::new(instance);
+    let mut buffer = buffer(&"\u{0628}".repeat(text.chars().count()));
+    buffer.set_message_function(Some(Box::new(move |_, _, message| {
+        !message.starts_with(step)
+    })));
+    shape(&font, &mut buffer, ShapeOptions::new()).unwrap();
+    assert!(buffer.has_positions());
+
+    for (info, c) in buffer.glyph_infos_mut().iter_mut().zip(text.chars()) {
+        info.glyph_id = c.into();
+    }
+    buffer.set_content_type(Some(ContentType::Unicode));
+    buffer.set_script(Some(script));
+    buffer.set_direction(direction);
+    shape(&font, &mut buffer, ShapeOptions::new()).unwrap();
+    assert!(buffer.has_positions());
+    buffer
+}
+
+#[test]
+fn hangul_can_skip_preprocessing() {
+    // Skipping this also skipped allocating a variable that was used later.
+    let buffer = reshape_without_step(
+        &instance(),
+        "aaaa",
+        Script::HANGUL,
+        Direction::LeftToRight,
+        "start preprocess-text",
+    );
+    assert_eq!(buffer.len(), 4);
+}
+
+#[test]
+fn reshaping_does_not_see_earlier_positions() {
+    // The Myanmar shaper sorts syllables, which expects no positions. Without
+    // decomposition nothing dropped the ones of the first shaping. The font
+    // has no GSUB table, as that could select the default shaper.
+    let instance = Font::new(
+        include_bytes!("fonts/in-house/19ccffa3076dbc603e92265cf71be7ccefd14483.ttf").to_vec(),
+        0,
+    )
+    .unwrap()
+    .instance_builder()
+    .build();
+    reshape_without_step(
+        &instance,
+        "\u{1000}\u{103C}\u{1031}",
+        Script::MYANMAR,
+        Direction::LeftToRight,
+        "start decompose",
+    );
+}
+
+#[test]
+fn reshaping_does_not_see_earlier_variables() {
+    // The Arabic shaper is done with its variable during GSUB.
+    reshape_without_step(
+        &instance(),
+        "\u{0628}\u{0628}",
+        Script::ARABIC,
+        Direction::RightToLeft,
+        "start table GSUB",
     );
 }

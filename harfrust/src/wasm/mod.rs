@@ -2148,7 +2148,7 @@ fn api_shape_with(
     // Shaping under `shape_with` leaves with the default limits, so put the
     // guest call's bounds back before the module runs again.
     if let Some(buffer) = state.buffer.as_mut() {
-        buffer.enter();
+        buffer.set_limits();
     }
     i32::from(result.is_ok())
 }

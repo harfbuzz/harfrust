@@ -9,20 +9,6 @@ use crate::BufferFlags;
 use crate::Mask;
 use crate::ShaperFont;
 
-const LJMO: u8 = 1;
-const VJMO: u8 = 2;
-const TJMO: u8 = 3;
-
-impl GlyphInfo {
-    declare_buffer_var_alias!(
-        OT_SHAPER_VAR_U8_AUXILIARY_VAR,
-        u8,
-        HANGUL_SHAPING_FEATURE_VAR,
-        hangul_shaping_feature,
-        set_hangul_shaping_feature
-    );
-}
-
 fn collect_features_hangul(planner: &mut ShapePlanner) {
     planner.ot_map.add_feature(Tag::new(b"ljmo"), F_NONE, 1);
     planner.ot_map.add_feature(Tag::new(b"vjmo"), F_NONE, 1);
@@ -45,14 +31,14 @@ fn override_features_hangul(planner: &mut ShapePlanner) {
 }
 
 struct HangulShapePlan {
-    mask_array: [Mask; 4],
+    // For ljmo, vjmo and tjmo.
+    mask_array: [Mask; 3],
     calt_mask: Mask,
 }
 
 fn data_create_hangul(map: &OtMap) -> HangulShapePlan {
     HangulShapePlan {
         mask_array: [
-            0,
             map.get_1_mask(Tag::new(b"ljmo")),
             map.get_1_mask(Tag::new(b"vjmo")),
             map.get_1_mask(Tag::new(b"tjmo")),
@@ -126,14 +112,7 @@ fn preprocess_text_hangul(
     font: &ShaperFont<'_, '_>,
     buffer: &mut Buffer,
 ) -> Option<()> {
-    buffer.allocate_var(GlyphInfo::HANGUL_SHAPING_FEATURE_VAR);
-
-    // Only jamo are given a feature below; everything else must read as
-    // "none", not as whatever an earlier shaping of this buffer (by the
-    // Arabic, Indic or Myanmar shaper, say) left in the shared variable.
-    for info in buffer.info_slice_mut() {
-        info.set_hangul_shaping_feature(0);
-    }
+    let [ljmo_mask, vjmo_mask, tjmo_mask] = plan.data::<HangulShapePlan>().mask_array;
 
     // Hangul syllables come in two shapes: LV, and LVT.  Of those:
     //
@@ -286,12 +265,12 @@ fn preprocess_text_hangul(
                 // precomposed character in Unicode, or because the font didn't support the
                 // necessary precomposed glyph.
                 // Set jamo features on the individual glyphs, and advance past them.
-                buffer.cur_mut(0)?.set_hangul_shaping_feature(LJMO);
+                buffer.cur_mut(0)?.mask |= ljmo_mask;
                 buffer.next_glyph();
-                buffer.cur_mut(0)?.set_hangul_shaping_feature(VJMO);
+                buffer.cur_mut(0)?.mask |= vjmo_mask;
                 buffer.next_glyph();
                 if t != 0 {
-                    buffer.cur_mut(0)?.set_hangul_shaping_feature(TJMO);
+                    buffer.cur_mut(0)?.mask |= tjmo_mask;
                     buffer.next_glyph();
                     end = start + 3;
                 } else {
@@ -357,8 +336,8 @@ fn preprocess_text_hangul(
                         .out_info_mut()
                         .get_mut(start..end)
                         .unwrap_or_default();
-                    for (info, feature) in jamos.iter_mut().zip([LJMO, VJMO, TJMO]) {
-                        info.set_hangul_shaping_feature(feature);
+                    for (info, mask) in jamos.iter_mut().zip([ljmo_mask, vjmo_mask, tjmo_mask]) {
+                        info.mask |= mask;
                     }
 
                     buffer.merge_out_grapheme_clusters(start, end);
@@ -399,22 +378,12 @@ fn preprocess_text_hangul(
 fn setup_masks_hangul(plan: &ShapePlan, _: &ShaperFont<'_, '_>, buffer: &mut Buffer) {
     let hangul_plan = plan.data::<HangulShapePlan>();
     for info in buffer.info_slice_mut() {
-        // The feature is only known to be initialised if preprocess_text_hangul()
-        // ran; a message callback may have skipped it.
-        info.mask |= hangul_plan
-            .mask_array
-            .get(usize::from(info.hangul_shaping_feature()))
-            .copied()
-            .unwrap_or_default();
-
         // Keep 'calt' away from jamo; see override_features_hangul().
         let u = info.glyph_id;
         if is_l(u) || is_v(u) || is_t(u) {
             info.mask &= !hangul_plan.calt_mask;
         }
     }
-
-    buffer.deallocate_var(GlyphInfo::HANGUL_SHAPING_FEATURE_VAR);
 }
 
 pub static HANGUL_SHAPER: OtShaper = OtShaper {

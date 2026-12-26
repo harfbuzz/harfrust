@@ -2724,9 +2724,17 @@ impl Buffer {
 
     // Called around shape()
     pub(crate) fn enter(&mut self) {
+        // The buffer may have been shaped before, by a callback that skipped
+        // the step that puts these back.
+        self.allocated_var_bits = 0;
+        self.have_positions = false;
         self.serial = 0;
         self.scratch_flags = HB_BUFFER_SCRATCH_FLAG_DEFAULT;
+        self.set_limits();
+    }
 
+    /// Bounds the length and the work by the current length.
+    pub(crate) fn set_limits(&mut self) {
         if let Some(len) = self.len.checked_mul(Buffer::MAX_LEN_FACTOR) {
             self.max_len = len.max(Buffer::MAX_LEN_MIN);
         }
