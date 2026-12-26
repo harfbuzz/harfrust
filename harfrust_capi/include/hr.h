@@ -561,6 +561,33 @@ typedef unsigned int hr_ot_color_palette_flags_t;
  */
 typedef hr_tag_t hr_ot_layout_baseline_tag_t;
 
+/**
+ * Font extents in scaled units, with the layout of HarfBuzz's `hb_font_extents_t`.
+ */
+typedef struct hr_font_extents_t {
+  /**
+   * Distance above the baseline.
+   */
+  hr_position_t ascender;
+  /**
+   * Distance below the baseline, usually negative.
+   */
+  hr_position_t descender;
+  /**
+   * Additional spacing between lines.
+   */
+  hr_position_t line_gap;
+  hr_position_t reserved9;
+  hr_position_t reserved8;
+  hr_position_t reserved7;
+  hr_position_t reserved6;
+  hr_position_t reserved5;
+  hr_position_t reserved4;
+  hr_position_t reserved3;
+  hr_position_t reserved2;
+  hr_position_t reserved1;
+} hr_font_extents_t;
+
 typedef unsigned int hr_ot_math_constant_t;
 
 typedef unsigned int hr_ot_math_kern_t;
@@ -4967,6 +4994,33 @@ hr_bool_t hr_ot_layout_get_baseline2(struct hr_font_t *font,
                                      hr_script_t script,
                                      hr_language_t _language,
                                      hr_position_t *coord);
+
+/**
+ * Reads script and language extents from OpenType `BASE` MinMax records.
+ * Returns true and sets the line gap to zero if both coordinates exist.
+ * Otherwise returns false and writes the font-wide extents for the direction.
+ *
+ * # Safety
+ * `font` must be a live font. `extents` must be `NULL` or writable.
+ */
+hr_bool_t hr_ot_layout_get_font_extents(struct hr_font_t *font,
+                                        hr_direction_t direction,
+                                        hr_tag_t script_tag,
+                                        hr_tag_t language_tag,
+                                        struct hr_font_extents_t *extents);
+
+/**
+ * Like [`hr_ot_layout_get_font_extents`], taking a Unicode script and a language.
+ *
+ * # Safety
+ * As for [`hr_ot_layout_get_font_extents`]. `language` must be `NULL` or
+ * an interned language returned by this API.
+ */
+hr_bool_t hr_ot_layout_get_font_extents2(struct hr_font_t *font,
+                                         hr_direction_t direction,
+                                         hr_script_t script,
+                                         hr_language_t language,
+                                         struct hr_font_extents_t *extents);
 
 /**
  * Reads a baseline or synthesizes one when absent from `BASE`.

@@ -1096,6 +1096,27 @@ pub unsafe extern "C" fn hr_variation_to_string(
     unsafe { write_c_string(&s, buf, size) };
 }
 
+/// Font extents in scaled units, with the layout of HarfBuzz's `hb_font_extents_t`.
+#[repr(C)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
+pub struct hr_font_extents_t {
+    /// Distance above the baseline.
+    pub ascender: hr_position_t,
+    /// Distance below the baseline, usually negative.
+    pub descender: hr_position_t,
+    /// Additional spacing between lines.
+    pub line_gap: hr_position_t,
+    pub(crate) reserved9: hr_position_t,
+    pub(crate) reserved8: hr_position_t,
+    pub(crate) reserved7: hr_position_t,
+    pub(crate) reserved6: hr_position_t,
+    pub(crate) reserved5: hr_position_t,
+    pub(crate) reserved4: hr_position_t,
+    pub(crate) reserved3: hr_position_t,
+    pub(crate) reserved2: hr_position_t,
+    pub(crate) reserved1: hr_position_t,
+}
+
 /// The ink extents of a glyph, in the font's scaled units.
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]

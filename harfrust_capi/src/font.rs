@@ -11,7 +11,7 @@ use harfrust::{
 use read_fonts::TableProvider;
 
 use crate::common::{hr_bool_t, hr_codepoint_t, hr_direction_t, hr_position_t, hr_variation_t};
-use crate::common::{hr_glyph_extents_t, ot_round, write_out};
+use crate::common::{hr_font_extents_t, hr_glyph_extents_t, ot_round, write_out};
 use crate::face::hr_face_t;
 use crate::font_funcs::{hr_font_funcs_t, Answer, FontFuncsAdapter};
 use crate::object::{self, hr_destroy_func_t, hr_user_data_key_t, Empty, Object, ObjectHeader};
@@ -246,18 +246,35 @@ impl hr_font_t {
     }
 
     pub(crate) fn builtin_horizontal_ascender(&self) -> Option<i32> {
+        self.builtin_font_extents(true)
+            .map(|extents| extents.ascender)
+    }
+
+    pub(crate) fn builtin_font_extents(&self, horizontal: bool) -> Option<hr_font_extents_t> {
         let metrics = self.instance()?.metrics();
-        let line = if metrics.use_typo_metrics {
+        let line = if !horizontal {
+            metrics.vhea_line
+        } else if metrics.use_typo_metrics {
             metrics.typo_line.or(metrics.hhea_line)
         } else {
             metrics.hhea_line
         }?;
+        let scale = if horizontal {
+            self.y_scale
+        } else {
+            self.x_scale
+        };
         #[expect(
             clippy::cast_precision_loss,
             reason = "HarfBuzz scales OpenType metrics in f32"
         )]
-        let scale = self.y_scale as f32 / self.upem() as f32;
-        Some(ot_round(line.ascender.to_f32().abs() * scale) as i32)
+        let scale = scale as f32 / self.upem() as f32;
+        Some(hr_font_extents_t {
+            ascender: ot_round(line.ascender.to_f32().abs() * scale) as i32,
+            descender: ot_round(-line.descender.to_f32().abs() * scale) as i32,
+            line_gap: ot_round(line.line_gap.to_f32() * scale) as i32,
+            ..Default::default()
+        })
     }
 
     /// How far a glyph advances, through whichever callback answers.

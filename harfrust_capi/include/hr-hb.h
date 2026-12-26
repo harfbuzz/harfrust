@@ -151,6 +151,7 @@
 #define hb_font_create                                   hr_font_create
 #define hb_font_create_sub_font                          hr_font_create_sub_font
 #define hb_font_destroy                                  hr_font_destroy
+#define hb_font_extents_t                                hr_font_extents_t
 #define hb_font_funcs_create                             hr_font_funcs_create
 #define hb_font_funcs_destroy                            hr_font_funcs_destroy
 #define hb_font_funcs_get_empty                          hr_font_funcs_get_empty

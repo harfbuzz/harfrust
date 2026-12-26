@@ -1,7 +1,7 @@
 # harfrust_capi
 
 A C API for [HarfRust](https://github.com/harfbuzz/harfrust), mirroring the
-shaping, OpenType BASE baseline, and MATH query APIs of HarfBuzz with an `hr_`
+shaping, OpenType BASE and MATH query APIs of HarfBuzz with an `hr_`
 prefix in place of `hb_`.
 
 Every type, function, enumerator and constant is named and numbered to match
@@ -218,7 +218,12 @@ after them: the capacity includes it, and the count that comes back does not.
 Blobs, faces, fonts, font callbacks, buffers, shape plans and `hr_shape`,
 along with the tags, directions, scripts, languages, features and variations
 they need. OpenType `BASE` baseline queries are available through
-`hr_ot_layout_get_baseline` and its related functions. OpenType `MATH` queries
+`hr_ot_layout_get_baseline` and its related functions.
+`hr_ot_layout_get_font_extents` takes OpenType script and language tags.
+`hr_ot_layout_get_font_extents2` takes a Unicode script and an interned language.
+Both return true for a complete `BASE` MinMax pair and set the line gap to zero.
+On a miss they return false and write the font-wide metrics for the direction.
+OpenType `MATH` queries
 are available through `hr_ot_math_*` functions. Layout lookup queries support
 glyph participation checks. Script selection and language-specific feature lookup
 are available with `hr_ot_layout_table_select_script` and
