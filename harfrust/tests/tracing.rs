@@ -538,3 +538,36 @@ fn hangul_can_skip_preprocessing() {
     );
     assert_eq!(buffer.len(), 4);
 }
+
+#[test]
+fn reshaping_does_not_see_earlier_positions() {
+    // The Myanmar shaper sorts syllables, which expects no positions. Without
+    // decomposition nothing dropped the ones of the first shaping. The font
+    // has no GSUB table, as that could select the default shaper.
+    let instance = Font::new(
+        include_bytes!("fonts/in-house/19ccffa3076dbc603e92265cf71be7ccefd14483.ttf").to_vec(),
+        0,
+    )
+    .unwrap()
+    .instance_builder()
+    .build();
+    reshape_without_step(
+        &instance,
+        "\u{1000}\u{103C}\u{1031}",
+        Script::MYANMAR,
+        Direction::LeftToRight,
+        "start decompose",
+    );
+}
+
+#[test]
+fn reshaping_does_not_see_earlier_variables() {
+    // The Arabic shaper is done with its variable during GSUB.
+    reshape_without_step(
+        &instance(),
+        "\u{0628}\u{0628}",
+        Script::ARABIC,
+        Direction::RightToLeft,
+        "start table GSUB",
+    );
+}
