@@ -1,0 +1,23 @@
+[package]
+name = "hr-info"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Command-line utility for querying font information, like HarfBuzz's hb-info."
+repository.workspace = true
+license.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+harfrust = { workspace = true, features = ["std"] }
+read-fonts = { workspace = true, features = ["std"] }
+clap = { version = "4", features = ["derive"] }
+
+[[bin]]
+name = "hr-info"
+path = "src/main.rs"
+
+[lints]
+workspace = true

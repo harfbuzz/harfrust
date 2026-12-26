@@ -18,8 +18,9 @@ pub enum Direction {
 }
 
 impl Direction {
+    /// Returns `true` for left-to-right and right-to-left.
     #[inline]
-    pub(crate) fn is_horizontal(self) -> bool {
+    pub fn is_horizontal(self) -> bool {
         match self {
             Direction::Invalid => false,
             Direction::LeftToRight => true,
@@ -29,9 +30,10 @@ impl Direction {
         }
     }
 
+    /// Returns `true` for top-to-bottom and bottom-to-top.
     #[inline]
-    pub(crate) fn is_vertical(self) -> bool {
-        !self.is_horizontal()
+    pub fn is_vertical(self) -> bool {
+        matches!(self, Direction::TopToBottom | Direction::BottomToTop)
     }
 
     #[inline]

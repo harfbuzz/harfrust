@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Add `hr-info`, a port of HarfBuzz's `hb-info` that reports a font's names,
+  metrics, baselines, style, tables, character and glyph sets, layout scripts
+  and features, variations, color palettes and `meta` entries.
+- Add `Script::from_ot_tag`, which converts an OpenType script tag to a
+  Unicode script, as `hb_ot_tag_to_script` does.
+- Make `Direction::is_horizontal` and `Direction::is_vertical` public.
+
 ## [0.16.2] - 2026-11-26
 
 This release tracks HarfBuzz 15.2.0 and requires Rust 1.85 or later.

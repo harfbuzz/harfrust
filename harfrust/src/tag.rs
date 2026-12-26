@@ -345,6 +345,50 @@ impl LanguageTags {
 }
 
 impl Script {
+    /// Converts an OpenType script tag to a Unicode script.
+    ///
+    /// Indic `xxx2` and `xxx3` tags map to their scripts, and a tag padded
+    /// with spaces repeats its last letter, so `nko ` becomes `Nkoo`. An
+    /// unknown `xxx2` or `xxx3` tag is [`Script::UNKNOWN`], and the `DFLT`
+    /// tag returns `None`.
+    ///
+    /// Mirrors HarfBuzz's `hb_ot_tag_to_script`, except that the result is
+    /// normalized as [`Script::from_iso15924_tag`] does: `jamo` becomes
+    /// [`Script::HANGUL`], where HarfBuzz returns `Jamo`.
+    pub fn from_ot_tag(tag: Tag) -> Option<Self> {
+        let mut bytes = tag.to_be_bytes();
+        if bytes[3] == b'2' || bytes[3] == b'3' {
+            bytes[3] = b'2';
+            return [
+                Script::BENGALI,
+                Script::DEVANAGARI,
+                Script::GUJARATI,
+                Script::GURMUKHI,
+                Script::KANNADA,
+                Script::MALAYALAM,
+                Script::ORIYA,
+                Script::TAMIL,
+                Script::TELUGU,
+                Script::MYANMAR,
+            ]
+            .into_iter()
+            .find(|&script| new_tag_from_script(script) == Some(Tag::new(&bytes)))
+            .or(Some(Script::UNKNOWN));
+        }
+        match &bytes {
+            b"DFLT" => return None,
+            b"math" => return Some(Script::MATH),
+            _ => {}
+        }
+        if bytes[2] == b' ' {
+            bytes[2] = bytes[1];
+        }
+        if bytes[3] == b' ' {
+            bytes[3] = bytes[2];
+        }
+        Script::from_iso15924_tag(Tag::new(&bytes))
+    }
+
     /// Returns the OpenType script tags corresponding to this Unicode script.
     pub fn tags(self) -> ScriptTags {
         let mut tags = ThreeTags::new();
@@ -471,55 +515,8 @@ mod tests {
     }
     use alloc::vec::Vec;
 
-    fn new_tag_to_script(tag: Tag) -> Option<Script> {
-        match &tag.to_be_bytes() {
-            b"bng2" => Some(Script::BENGALI),
-            b"dev2" => Some(Script::DEVANAGARI),
-            b"gjr2" => Some(Script::GUJARATI),
-            b"gur2" => Some(Script::GURMUKHI),
-            b"knd2" => Some(Script::KANNADA),
-            b"mlm2" => Some(Script::MALAYALAM),
-            b"ory2" => Some(Script::ORIYA),
-            b"tml2" => Some(Script::TAMIL),
-            b"tel2" => Some(Script::TELUGU),
-            b"mym2" => Some(Script::MYANMAR),
-            _ => Some(Script::UNKNOWN),
-        }
-    }
-
-    fn old_tag_to_script(tag: Tag) -> Option<Script> {
-        if tag == Tag::default_script() {
-            return None;
-        }
-
-        let mut bytes = tag.to_be_bytes();
-
-        // This side of the conversion is fully algorithmic.
-
-        // Any spaces at the end of the tag are replaced by repeating the last
-        // letter.  Eg 'nko ' -> 'Nkoo'
-        if bytes[2] == b' ' {
-            bytes[2] = bytes[1];
-        }
-        if bytes[3] == b' ' {
-            bytes[3] = bytes[2];
-        }
-
-        // Change first char to uppercase.
-        bytes[0] = bytes[0].to_ascii_uppercase();
-
-        Some(Script(Tag::new(&bytes)))
-    }
-
     fn tag_to_script(tag: Tag) -> Option<Script> {
-        let bytes = tag.to_be_bytes();
-        if bytes[3] == b'2' || bytes[3] == b'3' {
-            let mut tag2 = bytes;
-            tag2[3] = b'2';
-            return new_tag_to_script(Tag::new(&tag2));
-        }
-
-        old_tag_to_script(tag)
+        Script::from_ot_tag(tag)
     }
 
     fn test_simple_tags(tag: &str, script: Script) {
