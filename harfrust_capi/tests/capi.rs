@@ -789,6 +789,105 @@ fn math_kerning_searches_a_full_kern_table() {
 }
 
 #[test]
+fn font_extents_use_callbacks_and_rescale_at_each_parent() {
+    unsafe extern "C" fn metrics(
+        font: *mut hr_font_t,
+        data: *mut c_void,
+        out: *mut hr_font_extents_t,
+        user_data: *mut c_void,
+    ) -> hr_bool_t {
+        // The answering font receives its own data, plus the selected slot's.
+        if data != font.cast() {
+            return 0;
+        }
+        unsafe {
+            *out = *user_data.cast::<hr_font_extents_t>();
+        }
+        1
+    }
+
+    let mut h = hr_font_extents_t {
+        ascender: 801,
+        descender: -251,
+        line_gap: 41,
+        ..Default::default()
+    };
+    let mut v = hr_font_extents_t {
+        ascender: 502,
+        descender: -451,
+        line_gap: 15,
+        ..Default::default()
+    };
+    unsafe {
+        with_font(|_, parent| {
+            hr_font_set_scale(parent, 1000, 1000);
+            let child = hr_font_create_sub_font(parent);
+            hr_font_set_scale(child, 500, 600);
+            let font = hr_font_create_sub_font(child);
+            hr_font_set_scale(font, -1000, 1000);
+            let funcs = hr_font_funcs_create();
+            hr_font_funcs_set_font_h_extents_func(funcs, Some(metrics), (&raw mut h).cast(), None);
+            hr_font_funcs_set_font_v_extents_func(funcs, Some(metrics), (&raw mut v).cast(), None);
+            hr_font_set_funcs(parent, funcs, parent.cast(), None);
+            hr_font_funcs_destroy(funcs);
+
+            let mut out = hr_font_extents_t::default();
+            assert_eq!(hr_font_get_h_extents(font, &raw mut out), 1);
+            assert_eq!((out.ascender, out.descender, out.line_gap), (800, -250, 40));
+            let expected = out;
+            out = hr_font_extents_t::default();
+            // There is no BASE. A layout miss must return the callback result.
+            assert_eq!(
+                hr_ot_layout_get_font_extents2(
+                    font,
+                    HR_DIRECTION_RTL,
+                    HR_SCRIPT_ARABIC,
+                    ptr::null(),
+                    &raw mut out
+                ),
+                0
+            );
+            assert_eq!(out, expected);
+            assert_eq!(hr_font_get_v_extents(font, &raw mut out), 1);
+            assert_eq!(
+                (out.ascender, out.descender, out.line_gap),
+                (-502, 450, -14)
+            );
+            let vertical = out;
+            hr_font_get_extents_for_direction(font, HR_DIRECTION_BTT, &raw mut out);
+            assert_eq!(out, vertical);
+            hr_font_get_extents_for_direction(font, HR_DIRECTION_LTR, &raw mut out);
+            assert_eq!(out, expected);
+            hr_font_destroy(font);
+            hr_font_destroy(child);
+        });
+    }
+}
+
+#[test]
+fn missing_font_extents_are_synthesized_only_for_direction_queries() {
+    unsafe {
+        with_font(|_, font| {
+            hr_font_set_scale(font, 1501, -1003);
+            let mut out = hr_font_extents_t::default();
+            assert_eq!(hr_font_get_h_extents(font, &raw mut out), 1);
+            assert_eq!(out.ascender, -1080);
+            assert_eq!(hr_font_get_v_extents(font, &raw mut out), 0);
+            assert_eq!(out, hr_font_extents_t::default());
+            hr_font_get_extents_for_direction(font, HR_DIRECTION_TTB, &raw mut out);
+            assert_eq!((out.ascender, out.descender, out.line_gap), (750, -751, 0));
+            let funcs = hr_font_funcs_create();
+            hr_font_set_funcs(font, funcs, ptr::null_mut(), None);
+            hr_font_funcs_destroy(funcs);
+            assert_eq!(hr_font_get_h_extents(font, &raw mut out), 0);
+            assert_eq!(out, hr_font_extents_t::default());
+            hr_font_get_extents_for_direction(font, HR_DIRECTION_RTL, &raw mut out);
+            assert_eq!((out.ascender, out.descender, out.line_gap), (-802, 201, 0));
+        });
+    }
+}
+
+#[test]
 fn base_extents_inherit_coordinates_and_scale_on_the_baseline_axis() {
     // Both axes share one script list. Latin has only a maximum. Arabic has
     // both coordinates, and Urdu overrides just the minimum with zero.

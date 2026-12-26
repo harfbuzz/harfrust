@@ -442,6 +442,33 @@ typedef unsigned int (*hr_get_table_tags_func_t)(const struct hr_face_t *face,
                                                  void *user_data);
 
 /**
+ * Font extents in scaled units, with the layout of HarfBuzz's `hb_font_extents_t`.
+ */
+typedef struct hr_font_extents_t {
+  /**
+   * Distance above the baseline.
+   */
+  hr_position_t ascender;
+  /**
+   * Distance below the baseline, usually negative.
+   */
+  hr_position_t descender;
+  /**
+   * Additional spacing between lines.
+   */
+  hr_position_t line_gap;
+  hr_position_t reserved9;
+  hr_position_t reserved8;
+  hr_position_t reserved7;
+  hr_position_t reserved6;
+  hr_position_t reserved5;
+  hr_position_t reserved4;
+  hr_position_t reserved3;
+  hr_position_t reserved2;
+  hr_position_t reserved1;
+} hr_font_extents_t;
+
+/**
  * The ink extents of a glyph, in the font's scaled units.
  */
 typedef struct hr_glyph_extents_t {
@@ -543,6 +570,18 @@ typedef hr_font_get_glyph_kerning_func_t hr_font_get_glyph_h_kerning_func_t;
 typedef hr_font_get_glyph_kerning_func_t hr_font_get_glyph_v_kerning_func_t;
 
 /**
+ * Returns the font-wide extents for one writing direction.
+ */
+typedef hr_bool_t (*hr_font_get_font_extents_func_t)(struct hr_font_t *font,
+                                                     void *font_data,
+                                                     struct hr_font_extents_t *extents,
+                                                     void *user_data);
+
+typedef hr_font_get_font_extents_func_t hr_font_get_font_h_extents_func_t;
+
+typedef hr_font_get_font_extents_func_t hr_font_get_font_v_extents_func_t;
+
+/**
  * Returns a glyph's ink extents.
  */
 typedef hr_bool_t (*hr_font_get_glyph_extents_func_t)(struct hr_font_t *font,
@@ -560,33 +599,6 @@ typedef unsigned int hr_ot_color_palette_flags_t;
  * A registered OpenType BASE baseline tag. The numeric value is the tag itself.
  */
 typedef hr_tag_t hr_ot_layout_baseline_tag_t;
-
-/**
- * Font extents in scaled units, with the layout of HarfBuzz's `hb_font_extents_t`.
- */
-typedef struct hr_font_extents_t {
-  /**
-   * Distance above the baseline.
-   */
-  hr_position_t ascender;
-  /**
-   * Distance below the baseline, usually negative.
-   */
-  hr_position_t descender;
-  /**
-   * Additional spacing between lines.
-   */
-  hr_position_t line_gap;
-  hr_position_t reserved9;
-  hr_position_t reserved8;
-  hr_position_t reserved7;
-  hr_position_t reserved6;
-  hr_position_t reserved5;
-  hr_position_t reserved4;
-  hr_position_t reserved3;
-  hr_position_t reserved2;
-  hr_position_t reserved1;
-} hr_font_extents_t;
 
 typedef unsigned int hr_ot_math_constant_t;
 
@@ -4143,6 +4155,35 @@ hr_bool_t hr_font_get_glyph(struct hr_font_t *font,
                             hr_codepoint_t *glyph);
 
 /**
+ * Returns whether the font supplies horizontal extents, zeroing the output
+ * when they are unavailable. The result is in the font's scaled units.
+ *
+ * # Safety
+ * `font` must be live and `extents` must be `NULL` or writable.
+ */
+hr_bool_t hr_font_get_h_extents(struct hr_font_t *font, struct hr_font_extents_t *extents);
+
+/**
+ * As [`hr_font_get_h_extents`], for vertical text.
+ *
+ * # Safety
+ * As for [`hr_font_get_h_extents`].
+ */
+hr_bool_t hr_font_get_v_extents(struct hr_font_t *font, struct hr_font_extents_t *extents);
+
+/**
+ * Writes the font-wide extents for the direction. If unavailable, synthesizes
+ * one em of height, with 80% above the baseline in horizontal text and half
+ * on each side in vertical text.
+ *
+ * # Safety
+ * As for [`hr_font_get_h_extents`].
+ */
+void hr_font_get_extents_for_direction(struct hr_font_t *font,
+                                       hr_direction_t direction,
+                                       struct hr_font_extents_t *extents);
+
+/**
  * How far a glyph advances when text runs horizontally.
  *
  * Callbacks set by [`hr_font_set_funcs`] answer this, as they answer for the
@@ -4656,6 +4697,31 @@ void hr_font_funcs_set_glyph_v_advance_func(struct hr_font_funcs_t *ffuncs,
  */
 void hr_font_funcs_set_glyph_v_origin_func(struct hr_font_funcs_t *ffuncs,
                                            hr_font_get_glyph_origin_func_t func,
+                                           void *user_data,
+                                           hr_destroy_func_t destroy);
+
+/**
+ * Sets the horizontal font extents callback. A `NULL` callback clears the
+ * slot so that the parent can answer. The object takes ownership of
+ * `user_data` and calls `destroy` when the data is released.
+ *
+ * # Safety
+ * `ffuncs` must be live, with exclusive access if mutable. The callback and
+ * destroy function must be safe to call with `user_data` from any thread.
+ */
+void hr_font_funcs_set_font_h_extents_func(struct hr_font_funcs_t *ffuncs,
+                                           hr_font_get_font_h_extents_func_t func,
+                                           void *user_data,
+                                           hr_destroy_func_t destroy);
+
+/**
+ * As [`hr_font_funcs_set_font_h_extents_func`], for vertical text.
+ *
+ * # Safety
+ * As for [`hr_font_funcs_set_font_h_extents_func`].
+ */
+void hr_font_funcs_set_font_v_extents_func(struct hr_font_funcs_t *ffuncs,
+                                           hr_font_get_font_v_extents_func_t func,
                                            void *user_data,
                                            hr_destroy_func_t destroy);
 

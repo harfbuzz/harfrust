@@ -245,11 +245,6 @@ impl hr_font_t {
         Some(unsafe { self.shaper() }?.default_glyph_v_origin(harfrust::GlyphId::from(glyph)))
     }
 
-    pub(crate) fn builtin_horizontal_ascender(&self) -> Option<i32> {
-        self.builtin_font_extents(true)
-            .map(|extents| extents.ascender)
-    }
-
     pub(crate) fn builtin_font_extents(&self, horizontal: bool) -> Option<hr_font_extents_t> {
         let metrics = self.instance()?.metrics();
         let line = if !horizontal {
@@ -1335,6 +1330,80 @@ pub unsafe extern "C" fn hr_font_get_glyph(
             hr_font_get_variation_glyph(font, unicode, variation_selector, glyph)
         }
     }
+}
+
+/// Returns whether the font supplies horizontal extents, zeroing the output
+/// when they are unavailable. The result is in the font's scaled units.
+///
+/// # Safety
+/// `font` must be live and `extents` must be `NULL` or writable.
+#[no_mangle]
+pub unsafe extern "C" fn hr_font_get_h_extents(
+    font: *mut hr_font_t,
+    extents: *mut hr_font_extents_t,
+) -> hr_bool_t {
+    // SAFETY: The caller meets the requirements on both pointers.
+    unsafe { get_font_extents(font, true, extents) }
+}
+
+/// As [`hr_font_get_h_extents`], for vertical text.
+///
+/// # Safety
+/// As for [`hr_font_get_h_extents`].
+#[no_mangle]
+pub unsafe extern "C" fn hr_font_get_v_extents(
+    font: *mut hr_font_t,
+    extents: *mut hr_font_extents_t,
+) -> hr_bool_t {
+    // SAFETY: The caller meets the requirements on both pointers.
+    unsafe { get_font_extents(font, false, extents) }
+}
+
+/// # Safety
+/// As for [`hr_font_get_h_extents`].
+unsafe fn get_font_extents(
+    font: *mut hr_font_t,
+    horizontal: bool,
+    extents: *mut hr_font_extents_t,
+) -> hr_bool_t {
+    // SAFETY: `font` is `NULL` or live by this function's contract.
+    let state = unsafe { object::or_empty(font.cast_const()) };
+    // SAFETY: The state borrows this font, or the empty font for `NULL`.
+    let found = unsafe { FontFuncsAdapter::new(font, state) }.call_font_extents(horizontal);
+    // SAFETY: The caller supplies a writable output or `NULL`.
+    unsafe { write_out(extents, found.unwrap_or_default()) };
+    hr_bool_t::from(found.is_some())
+}
+
+/// Writes the font-wide extents for the direction. If unavailable, synthesizes
+/// one em of height, with 80% above the baseline in horizontal text and half
+/// on each side in vertical text.
+///
+/// # Safety
+/// As for [`hr_font_get_h_extents`].
+#[no_mangle]
+pub unsafe extern "C" fn hr_font_get_extents_for_direction(
+    font: *mut hr_font_t,
+    direction: hr_direction_t,
+    extents: *mut hr_font_extents_t,
+) {
+    // SAFETY: `font` is `NULL` or live by this function's contract.
+    let value = unsafe { extents_for_direction(font, direction) };
+    // SAFETY: The caller supplies a writable output or `NULL`.
+    unsafe { write_out(extents, value) };
+}
+
+/// # Safety
+/// `font` must be `NULL` or live.
+pub(crate) unsafe fn extents_for_direction(
+    font: *mut hr_font_t,
+    direction: hr_direction_t,
+) -> hr_font_extents_t {
+    // SAFETY: `font` is `NULL` or live by this function's contract.
+    let state = unsafe { object::or_empty(font.cast_const()) };
+    // SAFETY: The state borrows this font, or the empty font for `NULL`.
+    let adapter = unsafe { FontFuncsAdapter::new(font, state) };
+    adapter.font_extents_with_fallback(crate::common::hr_direction_is_horizontal(direction) != 0)
 }
 
 /// How far a glyph advances when text runs horizontally.

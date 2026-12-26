@@ -35,7 +35,9 @@ use crate::common::{
     HR_SCRIPT_ZANABAZAR_SQUARE,
 };
 use crate::face::hr_face_t;
-use crate::font::{hr_font_get_glyph_extents, hr_font_get_nominal_glyph, hr_font_t};
+use crate::font::{
+    extents_for_direction, hr_font_get_glyph_extents, hr_font_get_nominal_glyph, hr_font_t,
+};
 use crate::object;
 use crate::ot_tag::script_from_ot_tag;
 use crate::set::hr_set_t;
@@ -1188,24 +1190,6 @@ pub unsafe extern "C" fn hr_ot_layout_get_baseline2(
     }
 }
 
-fn font_extents(font: &hr_font_t, direction: hr_direction_t) -> hr_font_extents_t {
-    let horizontal = matches!(axis(direction), BaseAxis::Horizontal);
-    if let Some(metrics) = font.builtin_font_extents(horizontal) {
-        return metrics;
-    }
-    // Match hb_font_get_extents_for_direction when there are no line metrics.
-    let (ascender, span) = if horizontal {
-        ((f64::from(font.y_scale) * 0.8) as i32, font.y_scale)
-    } else {
-        (font.x_scale / 2, font.x_scale)
-    };
-    hr_font_extents_t {
-        ascender,
-        descender: ascender - span,
-        ..Default::default()
-    }
-}
-
 fn base_extents(
     font: &hr_font_t,
     direction: hr_direction_t,
@@ -1263,9 +1247,10 @@ pub unsafe extern "C" fn hr_ot_layout_get_font_extents(
     extents: *mut hr_font_extents_t,
 ) -> hr_bool_t {
     // SAFETY: `font` is `NULL` or live by this function's contract.
-    let font = unsafe { object::or_empty(font.cast_const()) };
-    let found = base_extents(font, direction, script_tag, language_tag);
-    let result = found.unwrap_or_else(|| font_extents(font, direction));
+    let state = unsafe { object::or_empty(font.cast_const()) };
+    let found = base_extents(state, direction, script_tag, language_tag);
+    // SAFETY: `font` is `NULL` or live by this function's contract.
+    let result = found.unwrap_or_else(|| unsafe { extents_for_direction(font, direction) });
     // SAFETY: `extents` is `NULL` or writable by this function's contract.
     unsafe { write_out(extents, result) };
     hr_bool_t::from(found.is_some())
@@ -1336,6 +1321,8 @@ unsafe fn baseline_with_fallback(
         return value;
     }
     let horizontal = matches!(axis(direction), BaseAxis::Horizontal);
+    // SAFETY: The caller guarantees a live font or `NULL`.
+    let font_extents = || unsafe { extents_for_direction(font_ptr, direction) };
     let span = if horizontal {
         font.y_scale
     } else {
@@ -1371,7 +1358,7 @@ unsafe fn baseline_with_fallback(
             ) {
                 bottom.saturating_add(span)
             } else {
-                font_extents(font, direction).ascender
+                font_extents().ascender
             }
         }
         HR_OT_LAYOUT_BASELINE_TAG_IDEO_EMBOX_BOTTOM_OR_LEFT => {
@@ -1383,7 +1370,7 @@ unsafe fn baseline_with_fallback(
             ) {
                 top.saturating_sub(span)
             } else {
-                font_extents(font, direction).descender
+                font_extents().descender
             }
         }
         HR_OT_LAYOUT_BASELINE_TAG_IDEO_FACE_TOP_OR_RIGHT

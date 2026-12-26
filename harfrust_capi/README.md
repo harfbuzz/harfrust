@@ -217,7 +217,13 @@ after them: the capacity includes it, and the count that comes back does not.
 
 Blobs, faces, fonts, font callbacks, buffers, shape plans and `hr_shape`,
 along with the tags, directions, scripts, languages, features and variations
-they need. OpenType `BASE` baseline queries are available through
+they need. `hr_font_get_h_extents` and `hr_font_get_v_extents` report whether
+a font supplies line metrics. `hr_font_get_extents_for_direction` also provides
+a fallback when those metrics are unavailable. Use
+`hr_font_funcs_set_font_h_extents_func` and `hr_font_funcs_set_font_v_extents_func`
+to supply custom metrics. Sub-fonts inherit these callbacks.
+
+OpenType `BASE` baseline queries are available through
 `hr_ot_layout_get_baseline` and its related functions.
 `hr_ot_layout_get_font_extents` takes OpenType script and language tags.
 `hr_ot_layout_get_font_extents2` takes a Unicode script and an interned language.
