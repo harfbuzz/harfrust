@@ -1,7 +1,8 @@
 #![cfg(feature = "tracing")]
 
 use harfrust::{
-    font::Font, shape, Buffer, ContentType, Feature, SerializeFlags, ShapeOptions, ShaperFont,
+    font::Font, shape, Buffer, ContentType, Direction, Feature, Script, SerializeFlags,
+    ShapeOptions, ShaperFont,
 };
 use std::sync::{Arc, Mutex};
 
@@ -495,4 +496,45 @@ fn unavailable_glyph_extents_are_omitted() {
         buffer.serialize(None, SerializeFlags::GLYPH_EXTENTS),
         buffer.serialize(None, SerializeFlags::default())
     );
+}
+
+/// Shapes `text` as `script`, skipping `step`, in a buffer that was shaped
+/// before as Arabic.
+fn reshape_without_step(
+    instance: &Font,
+    text: &str,
+    script: Script,
+    direction: Direction,
+    step: &'static str,
+) -> Buffer {
+    let font = ShaperFont::new(instance);
+    let mut buffer = buffer(&"\u{0628}".repeat(text.chars().count()));
+    buffer.set_message_function(Some(Box::new(move |_, _, message| {
+        !message.starts_with(step)
+    })));
+    shape(&font, &mut buffer, ShapeOptions::new()).unwrap();
+    assert!(buffer.has_positions());
+
+    for (info, c) in buffer.glyph_infos_mut().iter_mut().zip(text.chars()) {
+        info.glyph_id = c.into();
+    }
+    buffer.set_content_type(Some(ContentType::Unicode));
+    buffer.set_script(Some(script));
+    buffer.set_direction(direction);
+    shape(&font, &mut buffer, ShapeOptions::new()).unwrap();
+    assert!(buffer.has_positions());
+    buffer
+}
+
+#[test]
+fn hangul_can_skip_preprocessing() {
+    // Skipping this also skipped allocating a variable that was used later.
+    let buffer = reshape_without_step(
+        &instance(),
+        "aaaa",
+        Script::HANGUL,
+        Direction::LeftToRight,
+        "start preprocess-text",
+    );
+    assert_eq!(buffer.len(), 4);
 }
