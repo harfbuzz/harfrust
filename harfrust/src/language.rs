@@ -37,6 +37,7 @@ impl Language {
         core::str::from_utf8(&self.0).unwrap_or_default()
     }
 
+    #[cfg(feature = "aat")]
     pub(crate) fn matching_prefix_len(raw: &[u8], specific: Option<&Self>) -> Option<usize> {
         if raw.is_empty() || raw[0] == 0 {
             return specific.is_none().then_some(0);

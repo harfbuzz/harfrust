@@ -11,6 +11,9 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
+default = ["aat", "kern"]
+aat = ["harfrust/aat"]
+kern = ["harfrust/kern"]
 wasm = ["harfrust/wasm"]
 
 [dependencies]

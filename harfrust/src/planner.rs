@@ -234,7 +234,7 @@ impl<'a> ShapePlanner<'a> {
         let mut apply_kern = false;
 
         // Decide who does positioning. GPOS, kerx, kern, or fallback.
-        let has_kerx = self.layout.aat.kerx.is_some();
+        let has_kerx = self.layout.aat.has_kerx();
         let has_gsub = !apply_morx && self.layout.ot.gsub().is_some();
         let has_gpos = !disable_gpos && self.layout.ot.gpos().is_some();
         let mut apply_gpos = has_gpos;

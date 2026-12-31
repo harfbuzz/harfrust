@@ -1,112 +1,299 @@
+#[cfg(any(feature = "aat", feature = "kern"))]
 pub mod common;
+#[cfg(feature = "kern")]
 pub mod kern;
+#[cfg(not(feature = "kern"))]
+pub mod kern {
+    use crate::buffer::Buffer;
+    use crate::plan::ShapePlan;
+    use crate::{LayoutData, Scale};
+
+    #[inline(always)]
+    pub fn apply(
+        plan: &ShapePlan,
+        _layout: LayoutData<'_>,
+        _scale: Scale,
+        _buffer: &mut Buffer,
+        #[cfg(feature = "tracing")] _font: &crate::ShaperFont<'_, '_>,
+    ) -> Option<()> {
+        let _ = (plan.kern_mask, plan.requested_kerning);
+        None
+    }
+}
+#[cfg(feature = "aat")]
 pub mod kerx;
+#[cfg(feature = "aat")]
 pub mod layout;
+#[cfg(not(feature = "aat"))]
+pub mod layout {
+    use crate::buffer::Buffer;
+    use crate::plan::ShapePlan;
+    use crate::{Feature, LayoutData, Scale};
+
+    #[inline(always)]
+    pub fn substitute(
+        plan: &ShapePlan,
+        _layout: LayoutData<'_>,
+        _buffer: &mut Buffer,
+        _features: &[Feature],
+        #[cfg(feature = "tracing")] _font: &crate::ShaperFont<'_, '_>,
+    ) {
+        let _ = &plan.aat_map;
+    }
+
+    #[inline(always)]
+    pub fn remove_deleted_glyphs(_buffer: &mut Buffer) {}
+
+    #[inline(always)]
+    pub fn position(
+        _plan: &ShapePlan,
+        _layout: LayoutData<'_>,
+        _scale: Scale,
+        _buffer: &mut Buffer,
+        #[cfg(feature = "tracing")] _font: &crate::ShaperFont<'_, '_>,
+    ) {
+    }
+
+    #[inline(always)]
+    pub fn track(
+        _plan: &ShapePlan,
+        _layout: LayoutData<'_>,
+        _scale: Scale,
+        _point_size: Option<f32>,
+        _buffer: &mut Buffer,
+    ) {
+    }
+}
+#[cfg(feature = "aat")]
 pub mod map;
+#[cfg(not(feature = "aat"))]
+pub mod map {
+    use super::AatData;
+    use crate::Language;
+
+    #[derive(Default)]
+    pub struct AatMap(());
+
+    #[derive(Default)]
+    pub struct AatMapBuilder(());
+
+    impl AatMapBuilder {
+        #[inline(always)]
+        pub fn new(_language: Option<&Language>) -> Self {
+            Self(())
+        }
+
+        #[inline(always)]
+        #[allow(clippy::unused_self)]
+        pub fn compile(&mut self, _aat: &AatData, _map: &mut AatMap) {}
+    }
+}
+#[cfg(feature = "aat")]
 pub mod morx;
+#[cfg(feature = "aat")]
 pub mod trak;
 
+#[cfg(any(feature = "aat", feature = "kern"))]
 use crate::aat::common::SafeToBreakAccel;
+#[cfg(feature = "kern")]
 use crate::aat::kern::KernSubtableCache;
+#[cfg(feature = "aat")]
 use crate::aat::kerx::KerxSubtableCache;
+#[cfg(feature = "aat")]
 use crate::aat::morx::{MorphSubtableCache, MorphSubtableDescriptor};
+#[cfg(any(feature = "aat", feature = "kern"))]
 use crate::budget::Budget;
+#[cfg(any(feature = "aat", feature = "kern"))]
 use crate::once::Once;
 use crate::ot::OtCache;
+#[cfg(any(feature = "aat", feature = "kern"))]
 use alloc::boxed::Box;
 use alloc::sync::Arc;
+#[cfg(any(feature = "aat", feature = "kern"))]
 use alloc::vec::Vec;
-use read_fonts::{
-    model::Tables,
-    tables::{
-        ankr::Ankr, feat::Feat, kern::Kern, kerx::Kerx, ltag::Ltag, mort::Mort, morx::Morx,
-        trak::Trak,
-    },
-    TableProvider,
+use read_fonts::model::Tables;
+#[cfg(feature = "kern")]
+use read_fonts::tables::kern::Kern;
+#[cfg(feature = "aat")]
+use read_fonts::tables::{
+    ankr::Ankr, feat::Feat, kerx::Kerx, ltag::Ltag, mort::Mort, morx::Morx, trak::Trak,
 };
+#[cfg(any(feature = "aat", feature = "kern"))]
+use read_fonts::TableProvider;
+#[cfg(any(feature = "aat", feature = "kern"))]
 use yoke::{Yoke, Yokeable};
 
 /// Font-wide AAT tables and accelerators initialized on first use.
 pub struct AatCache {
     // Keep uninitialized caches small, including in fonts without AAT tables.
+    #[cfg(feature = "aat")]
     morx: Once<Box<Yoke<MorphTableCache<'static>, Arc<Tables>>>>,
+    #[cfg(feature = "aat")]
     mort: Once<Box<Yoke<MorphTableCache<'static>, Arc<Tables>>>>,
+    #[cfg(feature = "kern")]
     kern: Once<Box<Yoke<KernTableCache<'static>, Arc<Tables>>>>,
+    #[cfg(feature = "aat")]
     kerx: Once<Box<Yoke<KerxTableCache<'static>, Arc<Tables>>>>,
+    #[cfg(any(feature = "aat", feature = "kern"))]
     tables: Option<Yoke<CachedAatTables<'static>, Arc<Tables>>>,
     /// The allowance shared by the accelerators above, as the layout
     /// lookups share theirs.
+    #[cfg(any(feature = "aat", feature = "kern"))]
     budget: Budget,
 }
 
 impl AatCache {
+    #[cfg_attr(
+        not(any(feature = "aat", feature = "kern")),
+        allow(clippy::unused_self)
+    )]
+    #[inline]
     pub(crate) fn tables(&self) -> &CachedAatTables<'_> {
-        self.tables.as_ref().map_or(&EMPTY_AAT_TABLES, Yoke::get)
+        #[cfg(any(feature = "aat", feature = "kern"))]
+        {
+            self.tables.as_ref().map_or(&EMPTY_AAT_TABLES, Yoke::get)
+        }
+        #[cfg(not(any(feature = "aat", feature = "kern")))]
+        {
+            &EMPTY_AAT_TABLES
+        }
+    }
+
+    #[inline]
+    pub(crate) fn has_trak(tables: &Tables) -> bool {
+        #[cfg(feature = "aat")]
+        {
+            tables.trak_data().is_some() && tables.stat_data().is_some()
+        }
+        #[cfg(not(feature = "aat"))]
+        {
+            let _ = tables;
+            false
+        }
     }
 
     pub fn new(tables: Option<Arc<Tables>>, ot_cache: &OtCache) -> Self {
+        #[cfg(feature = "aat")]
         let active_gdef_len = if ot_cache.has_gdef {
             ot_cache.gdef_len
         } else {
             0
         };
+        #[cfg(feature = "aat")]
         let gsub_len = ot_cache.gsub_len;
+        #[cfg(not(feature = "aat"))]
+        let _ = (ot_cache.has_gdef, ot_cache.gsub_len, ot_cache.gdef_len);
+        #[cfg(not(any(feature = "aat", feature = "kern")))]
+        let _ = tables;
+
+        #[cfg(any(feature = "aat", feature = "kern"))]
         let bytes = tables.as_deref().map_or(0, |tables| {
-            [
-                tables.morx_data(),
-                tables.mort_data(),
-                tables.kern_data(),
-                tables.kerx_data(),
-            ]
-            .into_iter()
-            .flatten()
-            .fold(0usize, |bytes, data| bytes.saturating_add(data.len()))
+            let mut bytes = 0usize;
+            #[cfg(feature = "aat")]
+            for data in [tables.morx_data(), tables.mort_data(), tables.kerx_data()]
+                .into_iter()
+                .flatten()
+            {
+                bytes = bytes.saturating_add(data.len());
+            }
+            #[cfg(feature = "kern")]
+            if let Some(data) = tables.kern_data() {
+                bytes = bytes.saturating_add(data.len());
+            }
+            bytes
         });
+
         Self {
+            #[cfg(feature = "aat")]
             morx: Once::new(),
+            #[cfg(feature = "aat")]
             mort: Once::new(),
+            #[cfg(feature = "kern")]
             kern: Once::new(),
+            #[cfg(feature = "aat")]
             kerx: Once::new(),
+            #[cfg(any(feature = "aat", feature = "kern"))]
             tables: tables.map(|tables| {
                 Yoke::attach_to_cart(tables, |tables| {
-                    CachedAatTables::new(tables, gsub_len, active_gdef_len)
+                    CachedAatTables::new(
+                        tables,
+                        #[cfg(feature = "aat")]
+                        gsub_len,
+                        #[cfg(feature = "aat")]
+                        active_gdef_len,
+                    )
                 })
             }),
+            #[cfg(any(feature = "aat", feature = "kern"))]
             budget: Budget::for_table_bytes(bytes),
         }
     }
 }
 
 /// The AAT tables, parsed once and kept with the font tables.
-#[derive(Yokeable)]
+#[cfg_attr(any(feature = "aat", feature = "kern"), derive(Yokeable))]
 pub struct CachedAatTables<'a> {
+    #[cfg(feature = "aat")]
     pub morx: Option<Morx<'a>>,
+    #[cfg(feature = "aat")]
     pub mort: Option<Mort<'a>>,
+    #[cfg(feature = "aat")]
     pub ankr: Option<Ankr<'a>>,
+    #[cfg(feature = "kern")]
     pub kern: Option<Kern<'a>>,
+    #[cfg(feature = "aat")]
     pub kerx: Option<Kerx<'a>>,
+    #[cfg(feature = "aat")]
     pub trak: Option<Trak<'a>>,
+    #[cfg(feature = "aat")]
     pub feat: Option<Feat<'a>>,
+    #[cfg(feature = "aat")]
     pub ltag: Option<Ltag<'a>>,
+    #[cfg(feature = "aat")]
     pub language_selectors: Vec<u16>,
+    #[cfg(any(feature = "aat", feature = "kern"))]
     num_glyphs: u32,
+    #[cfg(not(any(feature = "aat", feature = "kern")))]
+    _marker: core::marker::PhantomData<&'a ()>,
 }
 
+#[cfg_attr(
+    not(any(feature = "aat", feature = "kern")),
+    allow(clippy::elidable_lifetime_names)
+)]
 impl<'a> CachedAatTables<'a> {
     const EMPTY: Self = Self {
+        #[cfg(feature = "aat")]
         morx: None,
+        #[cfg(feature = "aat")]
         mort: None,
+        #[cfg(feature = "aat")]
         ankr: None,
+        #[cfg(feature = "kern")]
         kern: None,
+        #[cfg(feature = "aat")]
         kerx: None,
+        #[cfg(feature = "aat")]
         trak: None,
+        #[cfg(feature = "aat")]
         feat: None,
+        #[cfg(feature = "aat")]
         ltag: None,
+        #[cfg(feature = "aat")]
         language_selectors: Vec::new(),
+        #[cfg(any(feature = "aat", feature = "kern"))]
         num_glyphs: 0,
+        #[cfg(not(any(feature = "aat", feature = "kern")))]
+        _marker: core::marker::PhantomData,
     };
 
-    fn new(tables: &'a Tables, gsub_len: u32, gdef_len: u32) -> Self {
+    #[cfg(any(feature = "aat", feature = "kern"))]
+    fn new(
+        tables: &'a Tables,
+        #[cfg(feature = "aat")] gsub_len: u32,
+        #[cfg(feature = "aat")] gdef_len: u32,
+    ) -> Self {
+        #[cfg(feature = "aat")]
         let morx = tables.morx().ok().filter(|morx| {
             let morx_len = morx.offset_data().len() as u32;
             !is_morx_blocklisted(morx_len, gsub_len, gdef_len)
@@ -118,6 +305,7 @@ impl<'a> CachedAatTables<'a> {
                         .map(|chain| chain.n_subtables()),
                 )
         });
+        #[cfg(feature = "aat")]
         let mort = tables.mort().ok().filter(|mort| {
             is_within_subtable_limit(
                 mort.chains()
@@ -127,31 +315,44 @@ impl<'a> CachedAatTables<'a> {
                     .map(|chain| u32::from(chain.n_subtables())),
             )
         });
+        #[cfg(feature = "kern")]
         let kern = tables.kern().ok().filter(|kern| {
             is_within_subtable_limit(core::iter::once(match kern {
                 Kern::Ot(kern) => u32::from(kern.n_tables()),
                 Kern::Aat(kern) => kern.n_tables(),
             }))
         });
+        #[cfg(feature = "aat")]
         let kerx = tables
             .kerx()
             .ok()
             .filter(|kerx| is_within_subtable_limit(core::iter::once(kerx.n_tables())));
+        #[cfg(feature = "aat")]
         let ltag = tables.ltag().ok();
+        #[cfg(feature = "aat")]
         let language_selectors = if ltag.is_some() {
             morx::language_selectors(morx.as_ref(), mort.as_ref())
         } else {
             Vec::new()
         };
         Self {
+            #[cfg(feature = "aat")]
             morx,
+            #[cfg(feature = "aat")]
             mort,
+            #[cfg(feature = "aat")]
             ankr: tables.ankr().ok(),
+            #[cfg(feature = "kern")]
             kern,
+            #[cfg(feature = "aat")]
             kerx,
+            #[cfg(feature = "aat")]
             trak: tables.trak().ok(),
+            #[cfg(feature = "aat")]
             feat: tables.feat().ok(),
+            #[cfg(feature = "aat")]
             ltag,
+            #[cfg(feature = "aat")]
             language_selectors,
             num_glyphs: tables
                 .selected_maxp()
@@ -159,10 +360,104 @@ impl<'a> CachedAatTables<'a> {
                 .unwrap_or_default(),
         }
     }
+
+    #[cfg_attr(not(feature = "aat"), allow(clippy::unused_self))]
+    #[inline]
+    pub(crate) fn has_morx(&self) -> bool {
+        #[cfg(feature = "aat")]
+        {
+            self.morx.is_some() || self.mort.is_some()
+        }
+        #[cfg(not(feature = "aat"))]
+        {
+            false
+        }
+    }
+
+    #[cfg_attr(not(feature = "aat"), allow(clippy::unused_self))]
+    #[inline]
+    pub(crate) fn has_kerx(&self) -> bool {
+        #[cfg(feature = "aat")]
+        {
+            self.kerx.is_some()
+        }
+        #[cfg(not(feature = "aat"))]
+        {
+            false
+        }
+    }
+
+    #[cfg_attr(not(feature = "kern"), allow(clippy::unused_self))]
+    #[inline]
+    pub(crate) fn has_kerning(&self) -> bool {
+        #[cfg(feature = "kern")]
+        {
+            self.kern.is_some()
+        }
+        #[cfg(not(feature = "kern"))]
+        {
+            false
+        }
+    }
+
+    #[cfg_attr(not(feature = "kern"), allow(clippy::unused_self))]
+    #[inline]
+    pub(crate) fn has_machine_kerning(&self) -> bool {
+        #[cfg(feature = "kern")]
+        {
+            match self.kern {
+                Some(ref kern) => kern
+                    .subtables()
+                    .filter_map(Result::ok)
+                    .any(|s| s.is_state_machine()),
+                None => false,
+            }
+        }
+        #[cfg(not(feature = "kern"))]
+        {
+            false
+        }
+    }
+
+    #[cfg_attr(not(feature = "kern"), allow(clippy::unused_self))]
+    #[inline]
+    pub(crate) fn has_cross_kerning(&self) -> bool {
+        #[cfg(feature = "kern")]
+        {
+            match self.kern {
+                Some(ref kern) => kern
+                    .subtables()
+                    .filter_map(Result::ok)
+                    .any(|s| s.is_cross_stream()),
+                None => false,
+            }
+        }
+        #[cfg(not(feature = "kern"))]
+        {
+            false
+        }
+    }
+
+    #[cfg_attr(not(feature = "aat"), allow(clippy::unused_self))]
+    #[inline]
+    pub(crate) fn select_language(&self, language: Option<&crate::Language>) -> Option<u16> {
+        #[cfg(feature = "aat")]
+        {
+            self.ltag
+                .as_ref()
+                .and_then(|ltag| morx::select_language(ltag, &self.language_selectors, language))
+        }
+        #[cfg(not(feature = "aat"))]
+        {
+            let _ = language;
+            None
+        }
+    }
 }
 
 /// The subtables of a `morx` or `mort` table, parsed, with their
 /// accelerators.
+#[cfg(feature = "aat")]
 #[derive(Default, Yokeable)]
 pub(crate) struct MorphTableCache<'a> {
     safe_to_break: SafeToBreakAccel,
@@ -170,6 +465,7 @@ pub(crate) struct MorphTableCache<'a> {
     descriptors: Vec<MorphSubtableDescriptor>,
 }
 
+#[cfg(feature = "aat")]
 impl<'a> MorphTableCache<'a> {
     fn new_morx(morx: &Morx<'a>, num_glyphs: u32, budget: &Budget) -> Self {
         let mut cache = Self::default();
@@ -230,12 +526,14 @@ impl<'a> MorphTableCache<'a> {
 }
 
 /// The subtables of a `kern` table, parsed, with their accelerators.
+#[cfg(feature = "kern")]
 #[derive(Default, Yokeable)]
 pub(crate) struct KernTableCache<'a> {
     safe_to_break: SafeToBreakAccel,
     subtables: Vec<KernSubtableCache<'a>>,
 }
 
+#[cfg(feature = "kern")]
 impl<'a> KernTableCache<'a> {
     fn new(kern: &Kern<'a>, num_glyphs: u32, budget: &Budget) -> Self {
         let mut cache = Self::default();
@@ -254,12 +552,14 @@ impl<'a> KernTableCache<'a> {
 }
 
 /// The subtables of a `kerx` table, parsed, with their accelerators.
+#[cfg(feature = "aat")]
 #[derive(Default, Yokeable)]
 pub(crate) struct KerxTableCache<'a> {
     safe_to_break: SafeToBreakAccel,
     subtables: Vec<KerxSubtableCache<'a>>,
 }
 
+#[cfg(feature = "aat")]
 impl<'a> KerxTableCache<'a> {
     fn new(kerx: &Kerx<'a>, num_glyphs: u32, budget: &Budget) -> Self {
         let mut cache = Self::default();
@@ -281,15 +581,27 @@ impl<'a> KerxTableCache<'a> {
 /// The AAT tables of a font, and its accelerators.
 #[derive(Clone)]
 pub struct AatData<'a> {
+    #[cfg(any(feature = "aat", feature = "kern"))]
     cache: Option<&'a AatCache>,
+    #[cfg(any(feature = "aat", feature = "kern"))]
     tables: &'a CachedAatTables<'a>,
+    #[cfg(not(any(feature = "aat", feature = "kern")))]
+    _marker: core::marker::PhantomData<&'a ()>,
 }
 
 impl<'a> core::ops::Deref for AatData<'a> {
     type Target = CachedAatTables<'a>;
 
+    #[inline]
     fn deref(&self) -> &Self::Target {
-        self.tables
+        #[cfg(any(feature = "aat", feature = "kern"))]
+        {
+            self.tables
+        }
+        #[cfg(not(any(feature = "aat", feature = "kern")))]
+        {
+            &EMPTY_AAT_TABLES
+        }
     }
 }
 
@@ -297,10 +609,12 @@ impl<'a> core::ops::Deref for AatData<'a> {
 /// in HarfBuzz (`HB_AAT_MAX_SUBTABLES`). A table that declares more is
 /// ignored. Each applied subtable walks the whole buffer and its accelerator
 /// keeps glyph sets, so this bounds both.
+#[cfg(any(feature = "aat", feature = "kern"))]
 const MAX_SUBTABLES: u32 = 1024;
 
 /// Whether the subtable counts of a table's chains (or the table's single
 /// subtable count) add up to at most `MAX_SUBTABLES`.
+#[cfg(any(feature = "aat", feature = "kern"))]
 fn is_within_subtable_limit(counts: impl Iterator<Item = u32>) -> bool {
     let mut total = 0u32;
     for count in counts {
@@ -312,10 +626,12 @@ fn is_within_subtable_limit(counts: impl Iterator<Item = u32>) -> bool {
     true
 }
 
+#[cfg(feature = "aat")]
 use crate::algs::HB_CODEPOINT_ENCODE3 as encode3;
 
 /// Blocklist specific broken morx tables identified by the combination of
 /// morx, GSUB, and GDEF table lengths.
+#[cfg(feature = "aat")]
 fn is_morx_blocklisted(morx_len: u32, gsub_len: u32, gdef_len: u32) -> bool {
     const BLOCKLIST: &[u64] = &[
         // AALMAGHRIBI.ttf — https://github.com/harfbuzz/harfbuzz/issues/4108
@@ -328,15 +644,30 @@ fn is_morx_blocklisted(morx_len: u32, gsub_len: u32, gdef_len: u32) -> bool {
 pub(crate) static EMPTY_AAT_TABLES: CachedAatTables<'static> = CachedAatTables::EMPTY;
 
 pub(crate) static EMPTY_AAT_DATA: AatData<'static> = AatData {
+    #[cfg(any(feature = "aat", feature = "kern"))]
     cache: None,
+    #[cfg(any(feature = "aat", feature = "kern"))]
     tables: &EMPTY_AAT_TABLES,
+    #[cfg(not(any(feature = "aat", feature = "kern")))]
+    _marker: core::marker::PhantomData,
 };
 
 impl<'a> AatData<'a> {
+    #[inline]
     pub fn new(cache: &'a AatCache) -> Self {
-        Self {
-            cache: Some(cache),
-            tables: cache.tables(),
+        #[cfg(any(feature = "aat", feature = "kern"))]
+        {
+            Self {
+                cache: Some(cache),
+                tables: cache.tables(),
+            }
+        }
+        #[cfg(not(any(feature = "aat", feature = "kern")))]
+        {
+            let _ = cache;
+            Self {
+                _marker: core::marker::PhantomData,
+            }
         }
     }
 
@@ -344,6 +675,7 @@ impl<'a> AatData<'a> {
     // planning can select GPOS or a preferred AAT table without building them.
     // The accelerators borrow the parsed tables, so each is projected from
     // the yoke that holds them.
+    #[cfg(feature = "aat")]
     pub(crate) fn morx_cache(&self) -> Option<&'a MorphTableCache<'a>> {
         self.morx.as_ref()?;
         let cache = self.cache?;
@@ -360,6 +692,7 @@ impl<'a> AatData<'a> {
         Some(yoke.get())
     }
 
+    #[cfg(feature = "aat")]
     pub(crate) fn mort_cache(&self) -> Option<&'a MorphTableCache<'a>> {
         self.mort.as_ref()?;
         let cache = self.cache?;
@@ -376,6 +709,7 @@ impl<'a> AatData<'a> {
         Some(yoke.get())
     }
 
+    #[cfg(feature = "kern")]
     pub(crate) fn kern_cache(&self) -> Option<&'a KernTableCache<'a>> {
         self.kern.as_ref()?;
         let cache = self.cache?;
@@ -392,6 +726,7 @@ impl<'a> AatData<'a> {
         Some(yoke.get())
     }
 
+    #[cfg(feature = "aat")]
     pub(crate) fn kerx_cache(&self) -> Option<&'a KerxTableCache<'a>> {
         self.kerx.as_ref()?;
         let cache = self.cache?;
@@ -409,7 +744,7 @@ impl<'a> AatData<'a> {
     }
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(all(test, feature = "std", feature = "aat", feature = "kern"))]
 mod tests {
     use super::*;
     use crate::{

@@ -731,7 +731,7 @@ impl LayoutCache {
         let host = crate::font::_font_interop::_table_cache_host(font);
         let ot = OtCache::new(host.clone());
         let aat = AatCache::new(host, &ot);
-        let apply_trak = tables.trak_data().is_some() && tables.stat_data().is_some();
+        let apply_trak = AatCache::has_trak(tables);
         Self {
             ot,
             aat,
@@ -855,7 +855,9 @@ fn arabic_pua_map(codepoint: u32, simplified: bool) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{aat::AatData, ot::OtData, Tag};
+    #[cfg(any(feature = "aat", feature = "kern"))]
+    use crate::aat::AatData;
+    use crate::{ot::OtData, Tag};
     use core::sync::atomic::{AtomicUsize, Ordering};
     use read_fonts::model::{Blob, TableFunction};
     use read_fonts::{FontRef, TableProvider};
@@ -886,19 +888,23 @@ mod tests {
             &[],
             read_fonts::tables::layout::SelectedFeatureVariations::default(),
         );
-        let aat_data = AatData::new(&cache.aat);
-
         assert!(ot_data.gsub().is_some());
         assert!(ot_data.gpos().is_some());
         assert!(ot_data.has_glyph_classes());
-        assert!(aat_data.morx.is_none());
-        assert!(aat_data.mort.is_none());
-        assert!(aat_data.ankr.is_none());
+        #[cfg(any(feature = "aat", feature = "kern"))]
+        let aat_data = AatData::new(&cache.aat);
+        #[cfg(feature = "aat")]
+        {
+            assert!(aat_data.morx.is_none());
+            assert!(aat_data.mort.is_none());
+            assert!(aat_data.ankr.is_none());
+            assert!(aat_data.kerx.is_none());
+            assert!(aat_data.trak.is_none());
+            assert!(aat_data.feat.is_none());
+            assert!(aat_data.ltag.is_none());
+        }
+        #[cfg(feature = "kern")]
         assert!(aat_data.kern.is_none());
-        assert!(aat_data.kerx.is_none());
-        assert!(aat_data.trak.is_none());
-        assert!(aat_data.feat.is_none());
-        assert!(aat_data.ltag.is_none());
         // The layout cache has already loaded these tables through Font.
         assert_eq!(loads.load(Ordering::Relaxed), 0);
     }

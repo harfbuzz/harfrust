@@ -1,4 +1,3 @@
-use crate::aat::layout::DELETED_GLYPH;
 use alloc::boxed::Box;
 use core::mem::{size_of, size_of_val};
 use read_fonts::{
@@ -10,10 +9,10 @@ use read_fonts::{
 };
 
 use crate::aat::common::{
-    advance_state_machine, set_digest, set_heap_bytes, AatApplyContext, ClassCache,
-    SafeToBreakAccel, SafeToBreakSubtable, START_OF_TEXT,
+    advance_state_machine, apply_pair_kerning, set_digest, set_heap_bytes, AatApplyContext,
+    ClassCache, SafeToBreakAccel, SafeToBreakSubtable, SimpleKerning, CROSS_STREAM_RESET,
+    DELETED_GLYPH, START_OF_TEXT,
 };
-use crate::aat::kerx::SimpleKerning;
 use crate::buffer::*;
 use crate::ot::apply::{ApplyContext, SkippingIterator};
 use crate::ot::gpos::attach_type;
@@ -259,66 +258,6 @@ fn machine_kern<F>(
         i = j;
     }
     buffer_message!(iter.buffer, font, "end kern");
-}
-
-/// A cross-stream kerning value that ends the shift instead of adding to it.
-pub(super) const CROSS_STREAM_RESET: i32 = -0x8000;
-
-/// Applies a pair kerning value, splitting it across the two glyphs unless
-/// it is cross-stream, in which case only the second glyph moves.
-pub(super) fn apply_pair_kerning(
-    pos: &mut [GlyphPosition],
-    i: usize,
-    j: usize,
-    kern: i32,
-    horizontal: bool,
-    cross_stream: bool,
-    scale: Scale,
-) -> Option<()> {
-    if cross_stream && kern == CROSS_STREAM_RESET {
-        let second = pos.get_mut(j)?;
-        second.set_attach_type(0);
-        second.set_attach_chain(0);
-        if horizontal {
-            second.y_offset = 0;
-        } else {
-            second.x_offset = 0;
-        }
-        return Some(());
-    }
-    let kern = if horizontal ^ cross_stream {
-        scale.scale_x(kern)
-    } else {
-        scale.scale_y(kern)
-    };
-    if cross_stream {
-        let second = pos.get_mut(j)?;
-        if horizontal {
-            second.y_offset = kern;
-        } else {
-            second.x_offset = kern;
-        }
-        return Some(());
-    }
-    let kern1 = kern >> 1;
-    let kern2 = kern - kern1;
-    // A positive value moves the glyphs apart. Vertical advances are
-    // negative, so there the value is subtracted.
-    let first = pos.get_mut(i)?;
-    if horizontal {
-        first.x_advance = first.x_advance.saturating_add(kern1);
-    } else {
-        first.y_advance = first.y_advance.saturating_sub(kern1);
-    }
-    let second = pos.get_mut(j)?;
-    if horizontal {
-        second.x_advance = second.x_advance.saturating_add(kern2);
-        second.x_offset = second.x_offset.saturating_add(kern2);
-    } else {
-        second.y_advance = second.y_advance.saturating_sub(kern2);
-        second.y_offset = second.y_offset.saturating_sub(kern2);
-    }
-    Some(())
 }
 
 fn apply_simple_kerning(
@@ -722,6 +661,7 @@ impl<T> KernStateEntryExt for aat::StateEntry<T> {
 }
 
 impl SimpleKerning for Subtable2<'_> {
+    #[cfg(feature = "aat")]
     fn simple_kerning(&self, left: GlyphId, right: GlyphId) -> Option<i32> {
         self.kerning(left, right)
     }
@@ -740,6 +680,7 @@ impl SimpleKerning for Subtable2<'_> {
 }
 
 impl SimpleKerning for Subtable3<'_> {
+    #[cfg(feature = "aat")]
     fn simple_kerning(&self, left: GlyphId, right: GlyphId) -> Option<i32> {
         self.kerning(left, right)
     }

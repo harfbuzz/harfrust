@@ -286,6 +286,7 @@ fn plan_features(features: &[Feature]) -> impl Iterator<Item = &Feature> {
 #[cfg(test)]
 mod tests {
     use super::{ShapePlan, ShapePlanKey};
+    #[cfg(feature = "aat")]
     use crate::ot::shaper::ZeroWidthMarks;
     use crate::{Direction, Font, Language, Script};
 
@@ -390,6 +391,7 @@ mod tests {
         assert!(!key().language(Language::new("tr").as_ref()).matches(&plan));
     }
 
+    #[cfg(feature = "aat")]
     #[test]
     fn keys_match_canonical_aat_language_prefixes() {
         let aat = include_bytes!("../tests/fonts/in-house/morx-language-canonicalization.ttf");
@@ -409,6 +411,7 @@ mod tests {
         ensure_send_and_sync::<ShapePlan>();
     }
 
+    #[cfg(feature = "aat")]
     #[test]
     fn morx_replaces_only_script_specific_shapers() {
         let data: &'static [u8] =
