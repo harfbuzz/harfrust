@@ -286,3 +286,32 @@ fn variable_gpos_rounds_negative_half_deltas_up() {
         }
     }
 }
+
+#[test]
+fn fallback_mark_gap_is_rounded_after_scaling() {
+    let font_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fonts")
+        .join("in-house")
+        .join("96f3faa6073bb9ea911e6478716c117667300750.ttf");
+
+    with_test_shaper_from_path(font_path, |shaper| {
+        // The font has 1000 units per em, so the gap is not a whole number of
+        // font units.
+        for (scale, above, below) in [
+            (1000, 562, -62),
+            (1300, 731, -81),
+            (16000, 9000, -1000),
+            (-16000, -9000, 1000),
+        ] {
+            for (text, y_offset) in [("o\u{0301}", above), ("o\u{0323}", below)] {
+                let buffer = shape_test(
+                    shaper,
+                    buffer_with_text(text),
+                    TestOptions::new().scale(Some(scale)),
+                );
+                assert_eq!(buffer.glyph_positions()[1].y_offset, y_offset);
+            }
+        }
+    });
+}

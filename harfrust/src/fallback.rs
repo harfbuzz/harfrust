@@ -140,7 +140,7 @@ fn position_mark(
         return;
     };
 
-    let y_gap = scale.scale_y(units_per_em as i32 / 16);
+    let y_gap = scale.scale_y(units_per_em as i32) / 16;
     pos.x_offset = 0;
     pos.y_offset = 0;
 
