@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Add `Buffer::push_str_at` to append UTF-8 text with a caller-supplied
+  cluster offset.
+
 ## [0.16.2] - 2026-11-26
 
 This release tracks HarfBuzz 15.2.0 and requires Rust 1.85 or later.
