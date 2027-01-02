@@ -100,9 +100,10 @@ fn appended_items_do_not_take_over_old_positions() {
     // Every way of appending, to a buffer emptied by length and to one only
     // shortened: the new items get zeroed positions, as a fresh buffer's do,
     // and not those of the items that were there before.
-    let appenders: [fn(&mut Buffer); 6] = [
+    let appenders: [fn(&mut Buffer); 7] = [
         |buffer| buffer.push('x' as u32, 0),
         |buffer| buffer.push_str("xx"),
+        |buffer| buffer.push_str_at("xx", 1),
         |buffer| buffer.push_latin1(b"xx", 0),
         |buffer| buffer.push_utf16(&[0x78, 0xD83D, 0xDE00], 0),
         |buffer| buffer.push_codepoints(&[0x78, 0x78]),
@@ -124,6 +125,52 @@ fn appended_items_do_not_take_over_old_positions() {
             assert!(positions[kept..].iter().all(|p| p.x_advance == 0));
             assert!(positions[..kept].iter().all(|p| p.x_advance == 7));
         }
+    }
+}
+
+#[test]
+fn text_appended_in_pieces_keeps_its_clusters() {
+    // One to four byte characters, a combining mark and an emoji modifier.
+    let text = "ae\u{0301}\u{00FC}\u{20AC}\u{1F44B}\u{1F3FD}z";
+    let mut whole = Buffer::new();
+    whole.push_str(text);
+
+    for split in (0..=text.len()).filter(|&i| text.is_char_boundary(i)) {
+        let (first, second) = text.split_at(split);
+        let mut pieces = Buffer::new();
+        pieces.push_str(first);
+        pieces.push_str_at(second, first.len() as u32);
+        assert_eq!(
+            ids_and_clusters(pieces.glyph_infos()),
+            ids_and_clusters(whole.glyph_infos()),
+            "split at byte {split}"
+        );
+    }
+}
+
+#[test]
+fn push_str_restarts_clusters_on_each_call() {
+    let mut buffer = Buffer::new();
+    buffer.push_str("\u{00FC}a");
+    buffer.push_str("\u{00FC}a");
+    let clusters: Vec<u32> = buffer.glyph_infos().iter().map(|i| i.cluster).collect();
+    assert_eq!(clusters, [0, 2, 0, 2]);
+}
+
+#[test]
+fn cluster_offsets_wrap_alike_for_every_encoding() {
+    let appenders: [fn(&mut Buffer); 3] = [
+        |buffer| buffer.push_str_at("ab", u32::MAX),
+        |buffer| buffer.push_latin1(b"ab", u32::MAX),
+        |buffer| buffer.push_utf16(&[0x61, 0x62], u32::MAX),
+    ];
+    for append in appenders {
+        let mut buffer = Buffer::new();
+        append(&mut buffer);
+        assert_eq!(
+            ids_and_clusters(buffer.glyph_infos()),
+            [(0x61, u32::MAX), (0x62, 0)]
+        );
     }
 }
 

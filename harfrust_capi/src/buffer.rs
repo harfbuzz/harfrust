@@ -447,18 +447,6 @@ fn item_range(total: usize, item_offset: c_uint, item_length: c_int) -> (usize, 
     (start, end)
 }
 
-/// Appends decoded UTF-8 in one allocation, adjusting the relative cluster
-/// values produced by `Buffer::push_str` to HarfBuzz's absolute offsets.
-fn append_utf8(buffer: &mut Buffer, text: &str, cluster_offset: c_uint) {
-    let old_len = buffer.len();
-    buffer.push_str(text);
-    if cluster_offset != 0 {
-        for info in &mut buffer.glyph_infos_mut()[old_len..] {
-            info.cluster = info.cluster.wrapping_add(cluster_offset);
-        }
-    }
-}
-
 // Decode just one codepoint at a time so context past HarfBuzz's five-codepoint
 // limit is never scanned. Like hb_utf8_t::next, consume one byte per error.
 #[inline]
@@ -775,7 +763,7 @@ pub unsafe extern "C" fn hr_buffer_add_utf8(
         // Each byte is one codepoint and one cluster.
         buffer.buffer.push_latin1(item, start as c_uint);
     } else if let Ok(text) = core::str::from_utf8(item) {
-        append_utf8(&mut buffer.buffer, text, start as c_uint);
+        buffer.buffer.push_str_at(text, start as c_uint);
     } else {
         // Ill-formed text goes one codepoint at a time, so that each bad
         // byte becomes its own replacement carrying its own offset, as
@@ -1935,6 +1923,19 @@ mod tests {
                 assert_eq!(info.glyph_id, u32::from(b'a') + i as u32);
                 assert_eq!(info.cluster, 3 + i as u32);
             }
+            hr_buffer_destroy(buffer);
+        }
+    }
+
+    #[test]
+    fn non_ascii_item_uses_absolute_clusters() {
+        let text = "€aü𐍈z";
+        let buffer = hr_buffer_create();
+        unsafe {
+            hr_buffer_add_utf8(buffer, text.as_ptr().cast(), text.len() as c_int, 3, 7);
+            let infos = (*buffer).buffer.glyph_infos();
+            let items: Vec<_> = infos.iter().map(|i| (i.glyph_id, i.cluster)).collect();
+            assert_eq!(items, [('a' as u32, 3), ('ü' as u32, 4), ('𐍈' as u32, 6)]);
             hr_buffer_destroy(buffer);
         }
     }

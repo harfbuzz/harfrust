@@ -761,8 +761,27 @@ impl Buffer {
 
     /// Appends a string to the buffer.
     ///
-    /// Cluster values are set to the UTF-8 byte offset of each character.
+    /// Cluster values are set to the UTF-8 byte offset of each character in
+    /// `text`, starting at zero on each call. Use [`Buffer::push_str_at`] to
+    /// append part of a longer text.
     pub fn push_str(&mut self, text: &str) {
+        self.push_str_at(text, 0);
+    }
+
+    /// Appends a string with clusters numbered from `cluster_offset` in UTF-8
+    /// bytes.
+    ///
+    /// To append a text in pieces, pass the byte offset of each piece, so that
+    /// clusters stay relative to the whole text:
+    ///
+    /// ```
+    /// let (first, second) = ("Füße ", "👋🏽");
+    /// let mut buffer = harfrust::Buffer::new();
+    /// buffer.push_str(first);
+    /// buffer.push_str_at(second, first.len() as u32);
+    /// assert_eq!(buffer.glyph_infos()[5].cluster, 7);
+    /// ```
+    pub fn push_str_at(&mut self, text: &str, cluster_offset: u32) {
         if !self.ensure(self.len + text.chars().count()) {
             return;
         }
@@ -775,7 +794,7 @@ impl Buffer {
         for (slot, (i, c)) in slots.iter_mut().zip(text.char_indices()) {
             *slot = GlyphInfo {
                 glyph_id: c as u32,
-                cluster: i as u32,
+                cluster: cluster_offset.wrapping_add(i as u32),
                 ..GlyphInfo::default()
             };
             self.len += 1;
