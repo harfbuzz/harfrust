@@ -421,6 +421,7 @@ fn cli_trace(font: &str, text: &str) -> String {
     hr_shape::shape(path.to_str().unwrap(), text, "--trace").unwrap()
 }
 
+#[cfg(feature = "kern")]
 #[test]
 fn kern_subtable_and_machine_messages_nest_and_can_skip() {
     let output = cli_trace("text-rendering-tests/TestKERNOne.otf", "uT");
@@ -468,6 +469,7 @@ fn kern_subtable_and_machine_messages_nest_and_can_skip() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn mort_trace_uses_the_mort_table_name() {
     let output = cli_trace("text-rendering-tests/TestAATMort.ttf", "ABCEFGX");

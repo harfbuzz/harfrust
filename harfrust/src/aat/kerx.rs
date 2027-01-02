@@ -1,10 +1,9 @@
 use super::layout::DELETED_GLYPH;
 use crate::aat::common::{
-    advance_state_machine, collect_second_glyphs, extended_class_count, get_class, set_digest,
-    set_heap_bytes, AatApplyContext, ClassCache, SafeToBreakAccel, SafeToBreakSubtable,
-    TypedCollectGlyphs, START_OF_TEXT,
+    advance_state_machine, apply_pair_kerning, collect_second_glyphs, extended_class_count,
+    get_class, set_digest, set_heap_bytes, AatApplyContext, ClassCache, SafeToBreakAccel,
+    SafeToBreakSubtable, SimpleKerning, TypedCollectGlyphs, CROSS_STREAM_RESET, START_OF_TEXT,
 };
-use crate::aat::kern::{apply_pair_kerning, CROSS_STREAM_RESET};
 use crate::set_digest::SetDigest;
 use crate::U32Set;
 use crate::{
@@ -190,14 +189,6 @@ pub(crate) fn apply(c: &mut AatApplyContext) -> Option<()> {
     }
 
     Some(())
-}
-
-pub trait SimpleKerning {
-    fn simple_kerning(&self, left: GlyphId, right: GlyphId) -> Option<i32>;
-    fn resolve_tuple_kerning(&self, value: i32, _tuple_count: u32) -> Option<i32> {
-        Some(value)
-    }
-    fn collect_glyphs(&self, _first_set: &mut U32Set, _second_set: &mut U32Set, _num_glyphs: u32);
 }
 
 // HarfBuzz supports kerx tuple kerning "without the variation part": values

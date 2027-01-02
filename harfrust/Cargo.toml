@@ -37,8 +37,12 @@ wasmi = { version = "2.0.5", default-features = false, features = [
 ], optional = true }
 
 [features]
-default = ["std"]
+default = ["std", "aat", "kern"]
 std = ["read-fonts/std"]
+# Enable Apple Advanced Typography (`morx`, `mort`, `kerx`, `trak`, `ankr`, `feat`, `ltag`) shaping.
+aat = []
+# Enable legacy `kern` table positioning.
+kern = []
 libm = ["dep:core_maths", "dep:spin", "read-fonts/libm"]
 icu = ["dep:icu_properties", "dep:icu_normalizer"]
 # Enable the experimental WebAssembly shaper for fonts containing a `Wasm` table.
@@ -47,10 +51,10 @@ wasm = ["dep:wasmi"]
 tracing = []
 
 [dev-dependencies]
-harfrust = { path = "../harfrust" }
+harfrust = { path = "../harfrust", default-features = false, features = ["std"] }
 criterion = "0.8.0"
 harfbuzz_rs = { git = "https://github.com/harfbuzz/harfbuzz_rs/", rev = "66dae27" }
-hr-shape = { path = "../hr-shape" }
+hr-shape = { path = "../hr-shape", default-features = false }
 wat = "1"
 
 [target.'cfg(target_vendor = "apple")'.dev-dependencies]

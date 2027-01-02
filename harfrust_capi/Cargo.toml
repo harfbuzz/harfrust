@@ -18,7 +18,7 @@ draw = ["dep:skrifa"]
 paint = ["draw"]
 
 [dependencies]
-harfrust = { workspace = true, features = ["std"] }
+harfrust = { workspace = true, features = ["std", "aat", "kern"] }
 read-fonts.workspace = true
 smallvec = "1.14"
 skrifa = { workspace = true, features = ["std"], optional = true }

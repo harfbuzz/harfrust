@@ -1,20 +1,99 @@
-use super::layout::DELETED_GLYPH;
+#[cfg(feature = "aat")]
 use super::map::RangeFlags;
-use crate::buffer::{Buffer, HB_BUFFER_SCRATCH_FLAG_SHAPER0};
+#[cfg(feature = "aat")]
+use crate::buffer::HB_BUFFER_SCRATCH_FLAG_SHAPER0;
+use crate::buffer::{Buffer, GlyphPosition};
 use crate::ot::apply::MappingCache;
 use crate::plan::ShapePlan;
 use crate::set_digest::SetDigest;
 use crate::LayoutData;
+#[cfg(feature = "aat")]
 use crate::Mask;
 use crate::Scale;
 use crate::U32Set;
 use alloc::vec::Vec;
 use core::mem::size_of;
 use read_fonts::tables::aat::*;
-use read_fonts::types::{FixedSize, GlyphId};
+use read_fonts::types::FixedSize;
+#[cfg(feature = "aat")]
+use read_fonts::types::GlyphId;
+#[cfg(feature = "aat")]
 use read_fonts::FontData;
 
+pub const DELETED_GLYPH: u32 = 0xFFFF;
+
+#[cfg(feature = "aat")]
 pub const HB_BUFFER_SCRATCH_FLAG_AAT_HAS_DELETED: u32 = HB_BUFFER_SCRATCH_FLAG_SHAPER0;
+
+/// A cross-stream kerning value that ends the shift instead of adding to it.
+pub(super) const CROSS_STREAM_RESET: i32 = -0x8000;
+
+pub trait SimpleKerning {
+    #[cfg(feature = "aat")]
+    fn simple_kerning(&self, left: GlyphId, right: GlyphId) -> Option<i32>;
+    #[cfg(feature = "aat")]
+    fn resolve_tuple_kerning(&self, value: i32, _tuple_count: u32) -> Option<i32> {
+        Some(value)
+    }
+    fn collect_glyphs(&self, _first_set: &mut U32Set, _second_set: &mut U32Set, _num_glyphs: u32);
+}
+
+/// Applies a pair kerning value, splitting it across the two glyphs unless
+/// it is cross-stream, in which case only the second glyph moves.
+pub(super) fn apply_pair_kerning(
+    pos: &mut [GlyphPosition],
+    i: usize,
+    j: usize,
+    kern: i32,
+    horizontal: bool,
+    cross_stream: bool,
+    scale: Scale,
+) -> Option<()> {
+    if cross_stream && kern == CROSS_STREAM_RESET {
+        let second = pos.get_mut(j)?;
+        second.set_attach_type(0);
+        second.set_attach_chain(0);
+        if horizontal {
+            second.y_offset = 0;
+        } else {
+            second.x_offset = 0;
+        }
+        return Some(());
+    }
+    let kern = if horizontal ^ cross_stream {
+        scale.scale_x(kern)
+    } else {
+        scale.scale_y(kern)
+    };
+    if cross_stream {
+        let second = pos.get_mut(j)?;
+        if horizontal {
+            second.y_offset = kern;
+        } else {
+            second.x_offset = kern;
+        }
+        return Some(());
+    }
+    let kern1 = kern >> 1;
+    let kern2 = kern - kern1;
+    // A positive value moves the glyphs apart. Vertical advances are
+    // negative, so there the value is subtracted.
+    let first = pos.get_mut(i)?;
+    if horizontal {
+        first.x_advance = first.x_advance.saturating_add(kern1);
+    } else {
+        first.y_advance = first.y_advance.saturating_sub(kern1);
+    }
+    let second = pos.get_mut(j)?;
+    if horizontal {
+        second.x_advance = second.x_advance.saturating_add(kern2);
+        second.x_offset = second.x_offset.saturating_add(kern2);
+    } else {
+        second.y_advance = second.y_advance.saturating_sub(kern2);
+        second.y_offset = second.y_offset.saturating_sub(kern2);
+    }
+    Some(())
+}
 
 pub(crate) const START_OF_TEXT: i32 = 0;
 
@@ -31,6 +110,7 @@ pub(super) fn advance_state_machine(buffer: &mut Buffer, advance: bool) -> bool 
     }
 }
 
+#[cfg(feature = "aat")]
 pub(crate) fn get_class<T: bytemuck::AnyBitPattern + FixedSize>(
     machine: &ExtendedStateTable<'_, T>,
     glyph_id: GlyphId,
@@ -59,8 +139,11 @@ pub struct AatApplyContext<'a, 'f, 'c> {
     #[cfg(not(feature = "tracing"))]
     font_lifetimes: core::marker::PhantomData<(&'f (), &'c ())>,
     pub buffer: &'a mut Buffer,
+    #[cfg(feature = "aat")]
     pub has_glyph_classes: bool,
+    #[cfg(feature = "aat")]
     pub range_flags: Option<&'a [RangeFlags]>,
+    #[cfg(feature = "aat")]
     pub subtable_flags: Mask,
     pub(crate) buffer_is_reversed: bool,
     // Caches
@@ -71,6 +154,7 @@ pub struct AatApplyContext<'a, 'f, 'c> {
     /// A digest of `first_set`.
     pub(crate) first_digest: SetDigest,
     pub(crate) second_set: Option<&'a U32Set>,
+    #[cfg(feature = "aat")]
     pub(crate) second_set_gates: bool,
     pub(crate) machine_class_cache: Option<&'a ClassCache>,
     pub(crate) start_end_safe_to_break: u64,
@@ -96,8 +180,11 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
             buffer,
             #[cfg(feature = "tracing")]
             font,
+            #[cfg(feature = "aat")]
             has_glyph_classes: layout.ot.has_glyph_classes(),
+            #[cfg(feature = "aat")]
             range_flags: None,
+            #[cfg(feature = "aat")]
             subtable_flags: 0,
             buffer_is_reversed: false,
             using_buffer_glyph_set: false,
@@ -105,6 +192,7 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
             first_set: None,
             first_digest: SetDigest::full(),
             second_set: None,
+            #[cfg(feature = "aat")]
             second_set_gates: false,
             machine_class_cache: None,
             start_end_safe_to_break: 0,
@@ -112,11 +200,13 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
         }
     }
 
+    #[cfg(feature = "aat")]
     #[inline(always)]
     pub(crate) fn scale_x(&self, value: i32) -> i32 {
         self.scale.scale_x(value)
     }
 
+    #[cfg(feature = "aat")]
     #[inline(always)]
     pub(crate) fn scale_y(&self, value: i32) -> i32 {
         self.scale.scale_y(value)
@@ -165,6 +255,7 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
 
     /// A machine can act only when the buffer contains a completer glyph.
     /// Pair formats keep their finer per-pair check instead.
+    #[cfg(feature = "aat")]
     pub(crate) fn buffer_intersects_second(&self) -> bool {
         if !self.second_set_gates {
             return true;
@@ -181,6 +272,7 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
             .any(|info| second_set.contains(info.glyph_id))
     }
 
+    #[cfg(feature = "aat")]
     pub fn output_glyph(&mut self, glyph: u32) -> Option<()> {
         self.buffer.digest.add(glyph);
         if self.using_buffer_glyph_set {
@@ -207,6 +299,7 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
         Some(())
     }
 
+    #[cfg(feature = "aat")]
     pub fn replace_glyph(&mut self, glyph: u32) -> Option<()> {
         if glyph == DELETED_GLYPH {
             self.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_AAT_HAS_DELETED;
@@ -226,6 +319,7 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
         Some(())
     }
 
+    #[cfg(feature = "aat")]
     pub fn delete_glyph(&mut self) -> Option<()> {
         self.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_AAT_HAS_DELETED;
         self.buffer.cur_mut(0)?.set_aat_deleted();
@@ -237,6 +331,7 @@ impl<'a, 'f, 'c> AatApplyContext<'a, 'f, 'c> {
         Some(())
     }
 
+    #[cfg(feature = "aat")]
     #[inline(always)]
     pub fn replace_glyph_inplace(&mut self, i: usize, glyph: u32) -> Option<()> {
         let info = self.buffer.info.get_mut(i)?;
@@ -381,6 +476,7 @@ impl SafeToBreakAccel {
     /// Appends the data for an extended state table whose machine
     /// starts at the beginning of `data`. The predicates mirror the
     /// subtable kind's notion of actionable/advancing entries.
+    #[cfg(feature = "aat")]
     #[inline(never)]
     pub(crate) fn build_extended<T: bytemuck::AnyBitPattern + FixedSize>(
         &mut self,
@@ -532,6 +628,7 @@ impl SafeToBreakSubtable {
 /// how the table reader slices it; a column past its end fails `entry()`
 /// in every state. Classes are u16 values, so columns past 0x10000 are
 /// unreachable as well.
+#[cfg(feature = "aat")]
 pub(crate) fn extended_class_count(n_classes: usize, data: &[u8]) -> usize {
     let n_cells = StateTableParts::read(FontData::new(data)).map_or(0, |parts| {
         data.len().saturating_sub(parts.state_array_offset as usize) / u16::RAW_BYTE_LEN
@@ -544,6 +641,7 @@ pub(crate) fn extended_class_count(n_classes: usize, data: &[u8]) -> usize {
 /// out-of-bounds transition can act without a glyph from the class lookup,
 /// or the machine is malformed or has too many classes to collect cheaply.
 /// Legacy machines are excluded by their callers, since states can be negative.
+#[cfg(feature = "aat")]
 #[inline(never)]
 pub(crate) fn collect_second_glyphs<T: bytemuck::AnyBitPattern + FixedSize>(
     machine: &ExtendedStateTable<T>,
@@ -591,6 +689,7 @@ pub(crate) fn collect_second_glyphs<T: bytemuck::AnyBitPattern + FixedSize>(
 
 // Keep one closure type for the morx and kerx class-set filters so that
 // their lookup collectors share a monomorphization.
+#[cfg(feature = "aat")]
 pub(crate) fn class_set_filter(classes: &U32Set) -> impl Fn(u16) -> bool + '_ {
     |class| classes.contains(u32::from(class))
 }
@@ -612,6 +711,7 @@ pub(crate) fn collect_out_of_bounds_glyphs(
     glyphs.subtract(&others);
 }
 
+#[cfg(feature = "aat")]
 pub trait TypedCollectGlyphs<T: LookupValue> {
     /// Add all indices into `set`.
     fn collect_glyphs(&self, set: &mut U32Set, num_glyphs: u32) {
@@ -625,6 +725,7 @@ pub trait TypedCollectGlyphs<T: LookupValue> {
         F: Fn(T) -> bool;
 }
 
+#[cfg(feature = "aat")]
 impl<T> TypedCollectGlyphs<T> for TypedLookup<'_, T>
 where
     T: LookupValue,
@@ -641,6 +742,7 @@ where
     }
 }
 
+#[cfg(feature = "aat")]
 pub trait CollectGlyphs {
     /// Add all indices into `set`.
     fn collect_glyphs<T>(&self, set: &mut U32Set, num_glyphs: u32)
@@ -658,6 +760,7 @@ pub trait CollectGlyphs {
         F: Fn(T) -> bool;
 }
 
+#[cfg(feature = "aat")]
 impl CollectGlyphs for Lookup<'_> {
     fn collect_glyphs<T>(&self, set: &mut U32Set, num_glyphs: u32)
     where
@@ -702,6 +805,7 @@ impl CollectGlyphs for Lookup<'_> {
     }
 }
 
+#[cfg(feature = "aat")]
 impl CollectGlyphs for Lookup0<'_> {
     fn collect_glyphs<T>(&self, set: &mut U32Set, num_glyphs: u32)
     where
@@ -725,6 +829,7 @@ impl CollectGlyphs for Lookup0<'_> {
 }
 /// Insert a union of segment ranges without repeatedly rewriting the same
 /// bitset pages. Malformed lookups may overlap or list ranges out of order.
+#[cfg(feature = "aat")]
 fn insert_glyph_ranges(set: &mut U32Set, ranges: impl Iterator<Item = (u32, u32)>) {
     let mut ranges: Vec<_> = ranges
         .filter(|&(first, last)| first != DELETED_GLYPH && first <= last)
@@ -748,6 +853,7 @@ fn insert_glyph_ranges(set: &mut U32Set, ranges: impl Iterator<Item = (u32, u32)
     }
 }
 
+#[cfg(feature = "aat")]
 impl CollectGlyphs for Lookup2<'_> {
     fn collect_glyphs_filtered<T, F>(&self, set: &mut U32Set, _num_glyphs: u32, filter: F)
     where
@@ -768,6 +874,7 @@ impl CollectGlyphs for Lookup2<'_> {
         }
     }
 }
+#[cfg(feature = "aat")]
 impl CollectGlyphs for Lookup4<'_> {
     fn collect_glyphs<T>(&self, set: &mut U32Set, _num_glyphs: u32)
     where
@@ -815,6 +922,7 @@ impl CollectGlyphs for Lookup4<'_> {
         insert_glyph_ranges(set, unwalked.into_iter());
     }
 }
+#[cfg(feature = "aat")]
 impl CollectGlyphs for Lookup6<'_> {
     fn collect_glyphs_filtered<T, F>(&self, set: &mut U32Set, _num_glyphs: u32, filter: F)
     where
@@ -835,6 +943,7 @@ impl CollectGlyphs for Lookup6<'_> {
         }
     }
 }
+#[cfg(feature = "aat")]
 impl CollectGlyphs for Lookup8<'_> {
     fn collect_glyphs<T>(&self, set: &mut U32Set, _num_glyphs: u32)
     where
@@ -866,6 +975,7 @@ impl CollectGlyphs for Lookup8<'_> {
         }
     }
 }
+#[cfg(feature = "aat")]
 impl CollectGlyphs for Lookup10<'_> {
     fn collect_glyphs<T>(&self, set: &mut U32Set, _num_glyphs: u32)
     where
@@ -902,7 +1012,7 @@ impl CollectGlyphs for Lookup10<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "aat"))]
 mod tests {
     use super::*;
     use crate::{Buffer, Direction, ShapePlan, ShaperFont};

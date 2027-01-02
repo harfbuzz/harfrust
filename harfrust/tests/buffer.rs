@@ -140,6 +140,7 @@ fn shaping_sets_glyphs_content_type() {
 }
 
 /// Builds a font from `tables`, which must be sorted by tag.
+#[cfg(feature = "kern")]
 fn sfnt(tables: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let mut data = 0x0001_0000u32.to_be_bytes().to_vec();
     data.extend((tables.len() as u16).to_be_bytes());
@@ -161,6 +162,7 @@ fn sfnt(tables: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
 
 /// A two-glyph font mapping `a` to glyph 1, whose version 1.0 `kern` table
 /// holds `subtables` Format 0 subtables that each kern the pair (1, 1) by -2.
+#[cfg(feature = "kern")]
 fn many_kern_subtables_font(subtables: usize) -> Vec<u8> {
     fn words(values: &[u16]) -> Vec<u8> {
         values.iter().flat_map(|v| v.to_be_bytes()).collect()
@@ -192,6 +194,7 @@ fn many_kern_subtables_font(subtables: usize) -> Vec<u8> {
     ])
 }
 
+#[cfg(feature = "kern")]
 #[test]
 fn kern_tables_with_too_many_subtables_are_ignored() {
     // Each subtable that applies moves the second glyph of every pair one

@@ -59,27 +59,15 @@ pub const MAX_CONTEXT_LENGTH: usize = 64;
 pub const MAX_SYLLABLE_LENGTH: usize = 64;
 
 pub fn has_kerning(aat: &AatData) -> bool {
-    aat.kern.is_some()
+    aat.has_kerning()
 }
 
 pub fn has_machine_kerning(aat: &AatData) -> bool {
-    match aat.kern {
-        Some(ref kern) => kern
-            .subtables()
-            .filter_map(Result::ok)
-            .any(|s| s.is_state_machine()),
-        None => false,
-    }
+    aat.has_machine_kerning()
 }
 
 pub fn has_cross_kerning(aat: &AatData) -> bool {
-    match aat.kern {
-        Some(ref kern) => kern
-            .subtables()
-            .filter_map(Result::ok)
-            .any(|s| s.is_cross_stream()),
-        None => false,
-    }
+    aat.has_cross_kerning()
 }
 
 // apply_kern
@@ -717,6 +705,7 @@ impl GlyphInfo {
     /// HB: _hb_glyph_info_is_aat_deleted
     ///
     /// See <https://github.com/harfbuzz/harfbuzz/blob/368598b5bd9c37a15cb0fd5438b8e617e254609b/src/hb-ot-layout.hh#L426>
+    #[cfg(feature = "aat")]
     #[doc(alias = "_hb_glyph_info_is_aat_deleted")]
     #[inline]
     pub(crate) fn is_aat_deleted(&self) -> bool {
@@ -727,6 +716,7 @@ impl GlyphInfo {
     /// HB: _hb_glyph_info_set_aat_deleted
     ///
     /// See <https://github.com/harfbuzz/harfbuzz/blob/368598b5bd9c37a15cb0fd5438b8e617e254609b/src/hb-ot-layout.hh#L431>
+    #[cfg(feature = "aat")]
     #[doc(alias = "_hb_glyph_info_set_aat_deleted")]
     #[inline]
     pub(crate) fn set_aat_deleted(&mut self) {

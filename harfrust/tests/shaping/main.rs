@@ -1,11 +1,15 @@
 mod aots;
+#[cfg(feature = "aat")]
 mod custom;
 mod feature_variations;
+#[cfg(all(feature = "aat", feature = "kern"))]
 mod in_house;
+#[cfg(all(feature = "aat", feature = "kern"))]
 mod macos;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "aat", feature = "kern"))]
 mod macos_lazy_tables;
 mod regressions;
+#[cfg(all(feature = "aat", feature = "kern"))]
 mod text_rendering_tests;
 
 pub fn shape(font_path: &str, text: &str, options: &str) -> String {

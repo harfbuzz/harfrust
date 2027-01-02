@@ -2,13 +2,16 @@ use super::ot::layout::{MAX_CONTEXT_LENGTH, MAX_SYLLABLE_LENGTH};
 use super::Mask;
 use crate::set_digest::SetDigest;
 use crate::unicode::{CharExt, Codepoint};
+#[cfg(any(feature = "aat", feature = "kern"))]
 use crate::U32Set;
 use crate::{BufferFlags, ClusterLevel, Direction, Language, Script, SerializeFlags};
 #[cfg(feature = "tracing")]
 use alloc::boxed::Box;
 use alloc::{string::String, vec::Vec};
 use core::cmp::min;
-use read_fonts::types::{GlyphId, GlyphId16};
+use read_fonts::types::GlyphId;
+#[cfg(feature = "aat")]
+use read_fonts::types::GlyphId16;
 
 use crate::hint::Likely;
 
@@ -396,6 +399,7 @@ impl GlyphInfo {
         GlyphId::new(self.glyph_id)
     }
 
+    #[cfg(feature = "aat")]
     #[inline]
     pub(crate) fn as_gid16(&self) -> Option<GlyphId16> {
         let gid: u16 = self.glyph_id.try_into().ok()?;
@@ -548,6 +552,7 @@ pub struct Buffer {
     pub(crate) context_len: [usize; 2],
 
     pub(crate) digest: SetDigest,
+    #[cfg(any(feature = "aat", feature = "kern"))]
     pub(crate) glyph_set: U32Set,
 
     // Managed by enter / leave
@@ -598,6 +603,7 @@ impl Buffer {
             context: Default::default(),
             context_len: [0, 0],
             digest: SetDigest::new(),
+            #[cfg(any(feature = "aat", feature = "kern"))]
             glyph_set: U32Set::default(),
             #[cfg(feature = "tracing")]
             message_callback: None,
@@ -1494,6 +1500,7 @@ impl Buffer {
                 .map(|i| i.glyph_id),
         );
     }
+    #[cfg(any(feature = "aat", feature = "kern"))]
     pub(crate) fn update_glyph_set(&mut self) {
         self.glyph_set.clear();
         let len = self.len;
@@ -1726,6 +1733,7 @@ impl Buffer {
     }
 
     /// Copies glyph at idx to output but doesn't advance idx.
+    #[cfg(feature = "aat")]
     pub(crate) fn copy_glyph(&mut self) {
         if !self.make_room_for(0, 1) {
             return;
@@ -3062,6 +3070,7 @@ macro_rules! message {
     };
 }
 
+#[cfg(feature = "aat")]
 macro_rules! message_return {
     ($ctx:expr, $($arg:tt)*) => {
         if !message!($ctx, $($arg)*) { return; }
@@ -3554,6 +3563,7 @@ mod tests {
         assert!(!buffer.has_positions());
     }
 
+    #[cfg(any(feature = "aat", feature = "kern"))]
     #[test]
     fn glyph_set_holds_wide_glyph_ids_in_any_order() {
         // One glyph per 512-id page, descending, mixed with ordinary ids:

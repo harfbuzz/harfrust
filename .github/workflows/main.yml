@@ -166,6 +166,12 @@ jobs:
     - name: Run tests with wasm
       run: cargo test --verbose --features wasm
 
+    - name: Run tests without aat/kern
+      run: |
+        cargo test -p harfrust --no-default-features --features std
+        cargo test -p harfrust --no-default-features --features std,kern
+        cargo test -p harfrust --no-default-features --features std,aat
+
   check-no-std:
     name: cargo check no std (${{ matrix.features }})
     runs-on: ubuntu-latest

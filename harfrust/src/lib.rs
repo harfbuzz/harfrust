@@ -76,6 +76,7 @@ fn clamp_i64_to_i32(value: i64) -> i32 {
     value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
+#[cfg(any(feature = "aat", feature = "kern"))]
 pub(crate) type U32Set = read_fonts::collections::int_set::U32Set;
 
 pub use error::ShapeError;

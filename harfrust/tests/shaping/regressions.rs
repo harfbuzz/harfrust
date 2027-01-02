@@ -327,6 +327,7 @@ fn thai_sara_am_after_two_above_base_marks() {
 /// walk cost seconds per shape plan. The test font's `ltag` holds `fr`, `en`
 /// and `zh-Hant`; four entries select records 1 to 4 (the last is out of range)
 /// and each substitutes `a` with a different glyph.
+#[cfg(feature = "aat")]
 #[test]
 fn morx_language_tag_selects_ltag_record_by_index() {
     for (language, expected) in [
@@ -424,6 +425,7 @@ fn context_is_reversed_with_the_buffer() {
 }
 
 // https://github.com/harfbuzz/harfbuzz/issues/6536
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_format1_list_end() {
     assert_eq!(
@@ -441,6 +443,7 @@ fn kerx_format1_list_end() {
 }
 
 // https://github.com/harfbuzz/harfbuzz/issues/6536
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_format1_negative_list() {
     assert_eq!(
@@ -450,6 +453,7 @@ fn kerx_format1_negative_list() {
 }
 
 // https://github.com/harfbuzz/harfbuzz/issues/6536
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_format1_value_index() {
     assert_eq!(
@@ -463,6 +467,7 @@ fn kerx_format1_value_index() {
 }
 
 // https://github.com/harfbuzz/harfbuzz/issues/6536
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_format1_short_list() {
     assert_eq!(
@@ -472,6 +477,7 @@ fn kerx_format1_short_list() {
 }
 
 // https://github.com/harfbuzz/harfbuzz/issues/6536
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_format1_retained_stack() {
     assert_eq!(
@@ -482,6 +488,7 @@ fn kerx_format1_retained_stack() {
 
 // The format 4 subtable runs backwards, attaching each fatha to its base.
 // Disable format 1 kerning so this regression isolates attachment direction.
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_process_direction_arabic_marks() {
     assert_eq!(
@@ -494,6 +501,7 @@ fn kerx_process_direction_arabic_marks() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_process_direction_ltr_marks() {
     assert_eq!(
@@ -502,6 +510,7 @@ fn kerx_process_direction_ltr_marks() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_process_direction_ltr_kerning() {
     assert_eq!(
@@ -601,6 +610,7 @@ fn dotted_circle_insertion_stops_when_the_buffer_is_full() {
 // history slots, initially referring to the first glyph, and ignores Reset.
 // Each action list walks the history independently, wrapping every eight values.
 // See https://github.com/harfbuzz/harfbuzz/pull/6540.
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_stack_leftover() {
     assert_eq!(
@@ -609,6 +619,7 @@ fn kerx_coretext_stack_leftover() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_stack_extra_value() {
     assert_eq!(
@@ -617,6 +628,7 @@ fn kerx_coretext_stack_extra_value() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_stack_double_push() {
     assert_eq!(
@@ -625,6 +637,7 @@ fn kerx_coretext_stack_double_push() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_stack_zero_first() {
     assert_eq!(
@@ -633,6 +646,7 @@ fn kerx_coretext_stack_zero_first() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_stack_zero_middle() {
     assert_eq!(
@@ -645,6 +659,7 @@ fn kerx_coretext_stack_zero_middle() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_stack_negative_odd() {
     assert_eq!(
@@ -657,6 +672,7 @@ fn kerx_coretext_stack_negative_odd() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_stack_arabic_shape() {
     assert_eq!(
@@ -669,6 +685,7 @@ fn kerx_coretext_stack_arabic_shape() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_stream_20() {
     assert_eq!(
@@ -677,6 +694,7 @@ fn kerx_coretext_stream_20() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_reset_before_action() {
     assert_eq!(
@@ -689,6 +707,7 @@ fn kerx_coretext_reset_before_action() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_reset_and_push() {
     assert_eq!(
@@ -697,6 +716,7 @@ fn kerx_coretext_reset_and_push() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_long_list_64() {
     assert_eq!(
@@ -705,6 +725,7 @@ fn kerx_coretext_long_list_64() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_history_20() {
     assert_eq!(
@@ -713,6 +734,7 @@ fn kerx_coretext_history_20() {
     );
 }
 
+#[cfg(feature = "aat")]
 #[test]
 fn kerx_coretext_history_wrap_and_reset() {
     let cases = [
@@ -987,6 +1009,7 @@ fn aliased_chain_rules_shape_without_failing() {
 /// marked 254 glyphs back, so the loop must be charged for the walk rather
 /// than one operation per turn; otherwise this run takes about 25 s in a
 /// debug build instead of a tenth of a second.
+#[cfg(feature = "aat")]
 #[test]
 fn morx_contextual_mark_substitution_loop_is_charged_for_its_walk() {
     let mut text = String::from("a");
@@ -1015,6 +1038,7 @@ fn morx_contextual_mark_substitution_loop_is_charged_for_its_walk() {
 // apply; before, the entry was rejected and the -100 kern was dropped.
 // Matches HarfBuzz's ANT-2026-FM7UTB3Y fix (its kern-format1 in-house
 // test).
+#[cfg(feature = "kern")]
 #[test]
 fn kern_format1_non_first_initial_state_applies() {
     assert_eq!(
